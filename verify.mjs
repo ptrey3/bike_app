@@ -115,19 +115,28 @@ console.log('Verified assets, paths, 3,001 illustrated route points, 1,379 gener
 // Build every section against the bundled Three.js geometry code. Keep canvas
 // painting and GPU checks separate, in the actual browser.
 const testing={console,devicePixelRatio:1};testing.window=testing;testing.self=testing;
-for(let f of ['three.min','course','loop','shared','vegetation','fl3-buildings','fl3-homes','alignment','vehicle','art','skyline','horizon','fl4-landmarks','trail']){
+for(let f of ['three.min','course','loop','shared','vegetation','fl3-buildings','fl3-homes','alignment','vehicle','art','skyline','horizon','fl4-landmarks','atmosphere','ghost','trail']){
   if(f==='course'){testing.ROUTE=ctx.ROUTE;testing.RELIEF=ctx.RELIEF;testing.CENTER_3DEP=ctx.CENTER_3DEP}
   runInNewContext(readFileSync('assets/ride/'+f+'.js','utf8'),testing);
 }
 assert.equal(testing.SKYLINE.length,366);
 assert(testing.SKYLINE.every(a=>a.length===120&&a.every(Number.isFinite)));
 const T=testing.THREE;
-let visited=new Set(),draws=0;
+let visited=new Set(),draws=0,openingGeometry;
 T.WebGLRenderer=class {
   capabilities={getMaxAnisotropy:()=>1};
   setPixelRatio(){} setSize(){} setRenderTarget(){}
   render(world,camera){
     if(!camera.isPerspectiveCamera)return;
+    if(Math.abs(camera.position.z)<.01){
+      // The finish previews shifted copies of opening groups. Replay must
+      // evict every shifted copy and put the unshifted road back in view.
+      const groups=world.children.filter(g=>g.isGroup&&g.children.length);
+      assert(groups.length>=4 && groups.every(g=>g.position.z===0),'shifted preview groups survived replay');
+      const signature=groups.map(g=>g.children.map(c=>c.geometry.attributes.position.count).join(',')).sort();
+      if(openingGeometry)assert.deepEqual(signature,openingGeometry,'opening scene changed after replay');
+      else openingGeometry=signature;
+    }
     for(let group of world.children)for(let obj of group.children){
       let geo=obj.geometry;
       if(visited.has(geo.id))continue;

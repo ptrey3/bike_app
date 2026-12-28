@@ -51,9 +51,15 @@ function line(points){return 'M'+points.map(([x,y])=>x.toFixed(1)+','+y.toFixed(
 const routeLine=line(positions);
 function trace(id,small){
   let w=small?9:4.8,r=small?12:6;
-  return '<g fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="#061615" opacity=".65" stroke-width="'+(w+5)+'" d="'+routeLine+'"/><path stroke="#fafbf3" stroke-width="'+w+'" d="'+routeLine+'"/><path id="'+id+'Line" stroke="#d1fc46" stroke-width="'+(w+1)+'" d="'+routeLine+'" pathLength="1" stroke-dasharray="0 1"/></g><g id="'+id+'Pin"><circle r="'+(r*2.16)+'" fill="#d1fc46" opacity=".27"/><circle r="'+(r*1.25)+'" fill="#111f1d" stroke="white" stroke-width="'+(r*.29)+'"/><circle r="'+r+'" fill="#d1fc46"/></g>'
+  return '<g fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="#061615" opacity=".65" stroke-width="'+(w+5)+'" d="'+routeLine+'"/><path stroke="#fafbf3" stroke-width="'+w+'" d="'+routeLine+'"/><path id="'+id+'Line" stroke="#d1fc46" stroke-width="'+(w+1)+'" d="'+routeLine+'" pathLength="1" stroke-dasharray="0 1"/></g><circle id="'+id+'Ghost" r="'+r*1.18+'" fill="#179de6" stroke="white" stroke-width="'+(r*.3)+'" visibility="hidden"/><g id="'+id+'Pin"><circle r="'+(r*2.16)+'" fill="#d1fc46" opacity=".27"/><circle r="'+(r*1.25)+'" fill="#111f1d" stroke="white" stroke-width="'+(r*.29)+'"/><circle r="'+r+'" fill="#d1fc46"/></g>'
 }
 function mark(id,x){
+  const marker=$(id+'Ghost'),ghost=guide.position();
+  marker.setAttribute('visibility',ghost?'visible':'hidden');
+  if(ghost){
+    const other=at(ghost.d),[u,v]=xy(other.lat,other.lon);
+    marker.setAttribute('cx',u);marker.setAttribute('cy',v)
+  }
   let pos=at(x),[X,Y]=xy(pos.lat,pos.lon);
   $(id+'Pin').setAttribute('transform','translate('+X+' '+Y+')');$(id+'Line').setAttribute('stroke-dasharray',x/total+' 1')
 }
@@ -121,10 +127,16 @@ $('current').onclick=()=>{
   const s=chapter(d);
   show('detail',s.name,'<p class="eyebrow">'+miles(s.d)+' mi · '+s.type+'</p><p>'+s.desc+'</p><p>'+link(s.video,'Watch '+s.credit+' at '+s.time+' on YouTube')+'</p><button id="go" class="jump">Start of chapter</button>');
   $('go').onclick=()=>jump(s.d);
+  content.insertAdjacentHTML('beforeend','<p class="small"><a href="/#chapter='+(s.i+1)+'" id="bookmark">Open chapter link</a> · <button id="copyLink">Copy link</button></p>');
+  $('bookmark').onclick=e=>{e.preventDefault();history.replaceState({},'',location.pathname+location.search+'#chapter='+(s.i+1));jump(s.d)};
+  $('copyLink').onclick=async()=>{try{await navigator.clipboard.writeText($('bookmark').href);$('copyLink').textContent='Copied'}catch{$('copyLink').textContent=$('bookmark').href}}
+
 };
-window.useStoredPace=ride=>{
+window.savedGoal=seconds=>guide.goal(seconds);
+window.useStoredPace=(ride,against)=>{
+  if(!ride){guide.reference(against);seekTo(initialD);return}
   const a=libraryPace(ride,course);
-  pace=recordedRide(a,course,a.format);seekTo(0);
+  pace=recordedRide(a,course,a.format);guide.reference(against,ride);seekTo(initialD);
   const back=document.querySelector('.rideLibrary');
   back.href='/library?id='+encodeURIComponent(ride.id);
   back.querySelector('span').textContent='Ride details';
@@ -152,7 +164,9 @@ function bindImport(){
   const picker=$('localRide'),result=$('result'),load=$('loadRide');
   load.onclick=()=>picker.click();
   const apply=next=>{
-    pace=next;
+    pace=next;guide.reference(null,next.activity||null);
+    const back=document.querySelector('.rideLibrary');
+    back.href='/library';back.querySelector('span').textContent='My rides';back.setAttribute('aria-label','My rides');
     if(location.search)history.replaceState({},'',location.pathname);
     seekTo(d===total?0:d);
     content.innerHTML=computerCard()+( $('panelTitle').textContent==='About the ride'?info:
@@ -184,9 +198,9 @@ $('info').onclick=()=>openDetails(true);
 $('minimap').onclick=openMap;
 $('close').onclick=()=>panel.close();
 panel.onclick=e=>{if(e.target===panel){let b=panel.getBoundingClientRect();if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)panel.close()}};
-panel.onclose=()=>{if(preview&&d<total)setPlaying(true);preview=false};
+panel.onclose=()=>{if(preview&&elapsed<pace.duration)setPlaying(true);preview=false};
 function update(){
-  const s=chapter(d),finished=d>=total;
+  const s=chapter(d),finished=elapsed>=pace.duration;
   if(s.i!==active||finished!==($('heading').textContent==='Loop complete')){
     active=s.i;
     $('stageLabel').textContent=finished?'11.05 mi · Fullerton, CA':'Chapter '+num(s.i)+' / '+stages.length;
@@ -202,14 +216,15 @@ function update(){
   $('source').textContent=mode;
   $('device').setAttribute('aria-label','Bike computer, '+reading+' MPH, '+(mode==='EST'?'simulated speed':mode+' ride')+'. Choose pace or load a ride');
   $('grade').textContent=pct(d);$('elevation').textContent=alt(d);
-  mark('tiny',d);
+  guide.render(d,elapsed,pace,ride);mark('tiny',d);
   seek.value=d;seek.setAttribute('aria-valuetext',miles(d)+' miles, '+s.name);
   timeline.style.setProperty('--p',pc(d));$('played').setAttribute('width',1200*d/total);
 }
 function draw(){
+  guide.scene(ride,velocity,speed);
   let roll=ride.draw(d),bump=layout.vibration(course.toScene(d))*Math.min(1,d/7,(total-d)/7);
   if(soundOn&&playing&&audio&&audio.currentTime-lastMix>.092)volume();
-  $('bars').style.transform='translate3d('+(.3*bump*Math.sin(d*.62))+'%,'+(bump*(.65*Math.sin(d*1.38)+.27*Math.sin(d*2.11)))+'%,0) rotate('+(-roll*32+bump*.34*Math.sin(d*.89))+'deg)';
+  $('bars').style.transform=guide.quiet()?'none':'translate3d('+(.3*bump*Math.sin(d*.62))+'%,'+(bump*(.65*Math.sin(d*1.38)+.27*Math.sin(d*2.11)))+'%,0) rotate('+(-roll*32+bump*.34*Math.sin(d*.89))+'deg)';
   dirty=false;
 }
 function tick(t){
@@ -221,7 +236,7 @@ function tick(t){
       update();dirty=true
     }
     lastFrame=t;
-    if(d>=total){setPlaying(false);document.body.classList.remove('clear')};
+    if(elapsed>=pace.duration){setPlaying(false);document.body.classList.remove('clear')};
   }
   if(dirty)draw();
   if(playing&&!scrub&&!document.hidden)request()
@@ -230,20 +245,20 @@ function request(){if(frame==null)frame=requestAnimationFrame(tick)}
 function repaint(){dirty=true;request()}
 function setPlaying(value){
   playing=value;document.body.classList.toggle('riding',value);
-  if(playing&&d>=total)seekTo(0);
+  if(playing&&elapsed>=pace.duration)seekTo(0);
   lastFrame=null;
-  setButton('play',playing?'pause':d>=total?'replay':'play',playing?'Pause':d>=total?'Replay':'Play',' (Space)');
+  setButton('play',playing?'pause':elapsed>=pace.duration?'replay':'play',playing?'Pause':elapsed>=pace.duration?'Replay':'Play',' (Space)');
   if(playing)request();volume()
 }
 function seekTo(x){
-  let ended=d>=total;
+  let ended=elapsed>=pace.duration;
   d=clamp(x,0,total);elapsed=pace.timeAt(d);lastFrame=null;
-  if(d>=total)setPlaying(false);else if(ended)setPlaying(playing);
+  if(elapsed>=pace.duration)setPlaying(false);else if(ended)setPlaying(playing);
   update();repaint()
 }
 $('play').onclick=()=>setPlaying(!playing);
 $('next').onclick=()=>seekTo(stages[active+1]?.d??total);
-$('prev').onclick=()=>seekTo(stages[d>=total?active:Math.max(0,active-1)].d);
+$('prev').onclick=()=>seekTo(stages[elapsed>=pace.duration?active:Math.max(0,active-1)].d);
 function tooltip(e){
   const rect=timeline.getBoundingClientRect(),x=clamp((e.clientX-rect.left)/rect.width,0,1),val=total*x;
   tip.hidden=false;tip.textContent=chapter(val).name+' · '+miles(val)+' mi';tip.style.left=clamp(rect.width*x-tip.offsetWidth*.5,0,rect.width-tip.offsetWidth)+'px'
@@ -329,7 +344,9 @@ document.addEventListener('keydown',e=>{
   else return;
   e.preventDefault()
 });
-syncFull();update();
-ride=makeTrail($('view'));draw();$('loading').hidden=true;
+const initialD=LoopGuide.chapterStart(location.hash,course);
+const guide=makeRidePanel({course,simulation,show,jump,update:()=>{update();repaint()}});
+syncFull();ride=makeTrail($('view'));seekTo(initialD);draw();$('loading').hidden=true;
+window.addEventListener('hashchange',()=>{if(location.hash.startsWith('#chapter='))seekTo(LoopGuide.chapterStart(location.hash,course))});
 window.addEventListener('resize',()=>{ride.resize();repaint()});
 })();

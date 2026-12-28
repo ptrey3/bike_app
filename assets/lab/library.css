@@ -81,3 +81,19 @@ dialog::backdrop{background:#09100edb;backdrop-filter:blur(7px)}
 @media(max-width:380px){:root{--gutter:15px}nav a{font-size:.83rem}.sectionTitle .actions{gap:.4rem}.primary,.secondary,.textDanger{padding:.72rem .73rem;font-size:.86rem}.pair{grid-template-columns:1fr}#compareResult td,#compareResult th{font-size:.85rem;padding:.6rem .1rem}}
 #modal .imports .im-units{display:grid;grid-template-columns:minmax(0,1fr);gap:.45rem;width:100%;min-width:0}
 #modal .imports .im-units select{width:100%;max-width:100%;min-width:0;flex:none}
+.history-insights{float:right;margin:0 0 .5rem .75rem;font-size:.85rem;font-weight:600;color:var(--acid)}
+.lapSplits a{display:flex;align-items:baseline;gap:.65rem;border-top:1px solid #ffffff20;font-size:.84rem;padding:.85rem 0;line-height:1.4;font-variant-numeric:tabular-nums}
+.lapSplits strong{font-weight:550;flex:1}.lapSplits span{white-space:nowrap}
+.lapSplits em{color:var(--acid);font-style:normal}
+.chapterCompare{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.8rem;margin-bottom:1.45rem;border-bottom:1px solid #ffffff30;padding-bottom:1rem}
+.chapterCompare details{width:100%}.chapterCompare p{margin-bottom:0;font-size:.9rem}
+@media(max-width:790px){.sectionTitle .actions{flex-shrink:1}.top nav{gap:4px}.top nav a{font-size:clamp(.73rem,3.55vw,.91rem)}.history-insights{float:none;display:block;margin:.6rem 0}.chapterCompare .lapSplits a{flex-wrap:wrap}.lapSplits a{font-size:.78rem}.chapterCompare .lapSplits strong{flex-basis:100%}}
+.history-insights,.lapSplits em{color:var(--lime)}
+.splitChart{flex-basis:100%;background:#101917;padding:1rem 1.2rem;border-radius:.94rem;font-size:.83rem}
+.splitChart>div{display:flex;justify-content:space-between;align-items:center}
+.splitChart span,.splitLegend{color:#b3ccc1;font-size:.76rem}
+.timeBars{height:82px;background:linear-gradient(transparent calc(50% - .5px),#588174 50%,transparent calc(50% + .5px));margin:.4rem 0}
+.timeBars a{flex:1;position:relative;height:100%;border-radius:4px}
+.timeBars a:hover{background:#ffffff1a}.timeBars i{position:absolute;left:12%;right:12%;border-radius:4px}
+#departure{scroll-margin:1rem}
+@media(max-width:560px){.sectionTitle .actions [data-transfer=""]{padding:.65rem .1rem;border:none;background:none;color:var(--lime);font-size:.84rem}.sectionTitle .actions{gap:.5rem}.splitChart{padding:.75rem}.splitChart>div{font-size:.74rem}}

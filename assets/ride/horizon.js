@@ -1,7 +1,7 @@
 // A full turn of the local terrain seen from each 50 m station. The horizon
 // follows the rider's bearing and the camera pitch and roll. The panorama
 // adds an illustrative layer of distant roofs, eucalypts and marine haze.
-function distantTerrain(T,world,sky,art,randomStream){
+function distantTerrain(T,world,sky,art,randomStream,season={}){
   const course=window.sceneCourse;
   const bearings=new Float32Array(120*4),r=randomStream(950443);
   const dem=new T.DataTexture(bearings,120,1,T.RGBAFormat,T.FloatType);
@@ -29,7 +29,7 @@ function distantTerrain(T,world,sky,art,randomStream){
   city.flipY=false;city.wrapS=sky.wrapS=T.RepeatWrapping;
   sky.generateMipmaps=false;sky.minFilter=T.LinearFilter;
   sky.colorSpace=city.colorSpace=T.NoColorSpace;
-  const uniforms={sky:{value:sky},skyline:{value:dem},city:{value:city},direction:{value:0}};
+  const uniforms={sunDirection:{value:new T.Vector4(0,1,0,-1)},air:{value:new T.Vector3(.931,.888,.796)},...season,sky:{value:sky},skyline:{value:dem},city:{value:city},direction:{value:0}};
   const mountain=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({
     uniforms,depthWrite:false,depthTest:false,vertexShader:`
     varying vec3 ray;
@@ -37,8 +37,10 @@ function distantTerrain(T,world,sky,art,randomStream){
       ray=vec3(position.x/projectionMatrix[0][0],position.y/projectionMatrix[1][1],-1.)*mat3(viewMatrix);
       gl_Position=vec4(position.xy,.99999,1.);
     }`,
-    fragmentShader:`
+    fragmentShader:window.LoopAtmosphere.skyUniforms+`
     varying vec3 ray;uniform float direction;
+    uniform vec4 sunDirection;
+    uniform vec3 air;
     uniform sampler2D sky,skyline,city;
     void main(){
       float lon=(direction+atan(ray.x,-ray.z))/6.283185307;
@@ -46,19 +48,7 @@ function distantTerrain(T,world,sky,art,randomStream){
       float t=lon*120.;
       float ridge=mix(texture2D(skyline,vec2((floor(t)+.5)/120.,.5)).r,
                       texture2D(skyline,vec2((floor(t)+1.5)/120.,.5)).r,fract(t));
-      float u=fract(lon+.31),v=clamp(.58+.71*slope,.517,.996);
-      vec3 blue=texture2D(sky,vec2(u,v)).rgb;
-      blue=mix(texture2D(sky,vec2(1.-u,v)).rgb,blue,.5+.5*smoothstep(0.,.054,u));
-      vec3 haze=vec3(.931,.888,.796);
-      vec3 col=mix(haze,blue,smoothstep(-.075,.255,slope));
-      float rise=ridge-slope;
-      vec4 roofs=texture2D(city,vec2(lon*2.,clamp(.13+rise*7.6,.003,.996)));
-      vec3 hills=mix(vec3(.6,.659,.651),vec3(.682,.652,.543),clamp(rise*9.,0.,1.));
-      float density=clamp(.23+1.8*ridge,.22,.58);
-      vec3 hill=mix(hills,haze,.36);
-      col=mix(col,hill,smoothstep(-.002,.002,rise));
-      col=mix(col,mix(haze,roofs.rgb,density+.22),roofs.a*smoothstep(-.027,.023,rise));
-      gl_FragColor=vec4(col,1.);
+      ${window.LoopAtmosphere.sky}
     }`
   }));
   mountain.renderOrder=-500;mountain.frustumCulled=false;

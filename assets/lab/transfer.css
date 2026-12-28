@@ -1,0 +1,38 @@
+.transfer{display:grid;gap:1.05rem;min-width:0;overflow-wrap:anywhere;line-height:1.45}
+.transfer *{min-width:0;box-sizing:border-box}
+.transfer [hidden],.transfer [data-state]:empty,.transfer [data-issues]:empty{display:none!important}
+.transfer .tx-tabs{display:grid;grid-template-columns:1fr 1fr;background:#0d1614;padding:4px;border-radius:14px}
+.transfer .tx-tabs button{border:1px solid transparent;border-radius:10px;color:#c0cec8;font-weight:600}
+.transfer .tx-tabs button[aria-pressed="true"]{background:#273832;color:#f7fdf6;border-color:#435b51}
+.transfer :is(button,a){min-height:44px;touch-action:manipulation}
+.transfer :is(button,a,input,select):focus-visible{outline:2px solid var(--lime,#d1fc46);outline-offset:2px}
+.transfer :is(section,.tx-review,.tx-result,.tx-options,.tx-pick){display:grid;gap:1rem}
+.transfer .tx-list,.transfer .tx-records{display:grid;border:1px solid #394940;border-radius:14px;overflow:hidden}
+.transfer .tx-list button{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:.95rem;text-align:left;padding:1rem}
+.transfer .tx-list button+button,.transfer .tx-records>div+div{border-top:1px solid #394940}
+.transfer .tx-list button:hover:not(:disabled){background:#273832}
+.transfer .tx-list button:focus-visible{outline-offset:-3px}
+.transfer .tx-list button span{display:grid;place-items:center;width:3.3rem;height:2.35rem;background:#293724;border-radius:9px;color:var(--lime,#d1fc46);font-size:.8rem;font-weight:700;letter-spacing:.035em}
+.transfer strong{font-size:1rem;font-weight:625}
+.transfer small,.transfer .tx-note,.transfer [data-issues]{display:block;color:#b5c2be;font-size:.875rem;font-weight:440}
+.transfer small{margin-top:.15rem}
+.transfer .tx-ready{display:flex;align-items:center;flex-wrap:wrap;gap:.55rem}
+.transfer .tx-ready>*{flex:1 1 auto}
+.transfer .tx-pick{justify-items:start;gap:.55rem}
+.transfer .tx-pick button{margin-top:.4rem}
+.transfer .tx-check{display:flex;flex-direction:row;align-items:center;gap:.8rem;cursor:pointer;min-height:44px}
+.transfer .tx-check input{margin:0;accent-color:var(--lime,#d1fc46);width:1.25rem;height:1.25rem;flex:none}
+.transfer .tx-records>div{padding:.4rem 1rem 1rem}
+.transfer .tx-records small{padding-left:2.05rem}
+.transfer [data-state],.transfer [data-results]{font-size:.94rem;color:#e5f7c4}
+.transfer [data-state].tx-error{color:#ffb9a9}
+.transfer [data-issues]{white-space:pre-line}
+.transfer [data-name]{font-size:.9rem;font-weight:600;color:#c7d3d0}
+.transfer button:disabled{cursor:default}
+.transfer .tx-list button:disabled{opacity:.62}
+@media(max-width:460px){
+  .transfer .tx-list button{padding:.8rem .65rem;gap:.68rem}
+  .transfer .tx-list button span{width:2.85rem;font-size:.75rem}
+  .transfer .tx-ready>*{width:100%}
+  .transfer .tx-records>div{padding:.35rem .7rem .8rem}
+}

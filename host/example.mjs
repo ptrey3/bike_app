@@ -1,7 +1,9 @@
 // Produce a synthetic timed lap on the open sample. No activity data needed.
 import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
+import {sampleLaps} from './sample-laps.mjs';
 const text=readFileSync(new URL('../assets/ride/loop.js', import.meta.url),'utf8');
-const {line,profile}=JSON.parse(text.split('window.LOOP = ')[1].replace(/;\s*$/,''));
+const loop=JSON.parse(text.split('window.LOOP = ')[1].replace(/;\s*$/,''));
+const {line,profile}=loop;
 const r=Math.PI/180;
 let metres=0,index=0,elapsed=0;
 const segment=line.map(([lat,lon],i)=>{
@@ -22,3 +24,11 @@ console.log('Created .local/sample.gpx for the local demo. See course-data/PUBLI
 import {examples} from '../tests/fixtures/create.mjs';
 for(const [name,content] of Object.entries(examples()))writeFileSync(new URL(name,dir),content);
 console.log('Generated two synthetic ZIPs and one individual FIT in .local/.');
+
+// Only create a file. The rider chooses whether to restore it locally.
+const laps=sampleLaps(loop);
+writeFileSync(new URL('fullerton-synthetic-laps.json',dir),JSON.stringify(laps));
+console.log('Optional synthetic example · .local/fullerton-synthetic-laps.json · '+laps.rides.length+' invented laps.');
+console.log('Use an empty local Rider B profile only. Keep these examples separate from real rides and hosted accounts.');
+console.log('My rides → Export & restore → Restore. Review the selection, then confirm. Nothing is imported automatically.');
+console.log('In Insights, try a 45:00 goal and check older laps to compare all setups.');

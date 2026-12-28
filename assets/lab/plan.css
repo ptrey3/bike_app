@@ -127,3 +127,5 @@
   .plan .plan-mini{position:sticky;top:var(--plan-top,0px);z-index:2;display:flex;align-items:center;justify-content:space-between;width:100%;flex-wrap:wrap;gap:.28rem .65rem;padding:.66rem .79rem;background:#16211ff7;color:white;border:1px solid var(--pc-rule);border-radius:.72rem;font-size:.86rem}
   .plan .plan-mini b{color:var(--pc-accent)}
 }
+.plan-target{line-height:1.6;font-size:.9rem;margin:.8rem 0;padding:.68rem .85rem;background:#bdf5a20b;border-left:2px solid #c4f770;border-radius:0 .7rem .7rem 0}
+.plan-target a{color:#d3fb75;font-weight:650}

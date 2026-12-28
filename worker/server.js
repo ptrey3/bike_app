@@ -16,7 +16,7 @@ export async function fetchRide(req, env, pages){
   const user=req.headers.get('x-internal-rider-id'),email=req.headers.get('x-internal-rider-email');
   const signed=!!user?.trim() && !!email?.trim() && !user.includes(',') && !email.includes(',');
   const target=path.replace(/\/$/,'');
-  const section=['/library','/garage','/compare','/plan'].includes(target);
+  const section=['/library','/garage','/compare','/plan','/insights'].includes(target);
   if(section && path!==target)return new Response(null,{status:302,headers:{...base,Location:target+url.search}});
   const gate=section?pages.login.replace('return_to=%2F','return_to='+encodeURIComponent(target)):pages.login;
   if(!signed)return api?reply({error:'Sign in required.'},401):reply(gate,200,'text/html');
@@ -25,13 +25,14 @@ export async function fetchRide(req, env, pages){
   if(typeof asset==='string')return reply(asset,200,path.endsWith('.js')?'text/javascript':path.endsWith('.css')?'text/css':path.endsWith('.svg')?'image/svg+xml':'text/plain');
   const viewer=await digest(user);
   if(!api){
-    const page=path==='/'?pages.ride:['/library','/garage','/compare','/plan'].includes(path)?pages.library:null;
+    const page=path==='/'?pages.ride:['/library','/garage','/compare','/plan','/insights'].includes(path)?pages.library:null;
     return page?reply(page.replace('__VIEWER__',viewer),200,'text/html'):reply('Page not found.',404,'text/plain')
   }
   try{
     if(req.headers.get('X-Rider-View')!==viewer || (req.headers.has('Origin') && req.headers.get('Origin')!==url.origin) || req.headers.get('Sec-Fetch-Site')==='cross-site')return reply({error:'Please reopen your ride library.'},403);
     if(req.method!=='GET'&&req.headers.get('Origin')!==url.origin)return reply({error:'Reload to continue.'},403);
     if(path==='/api/me'&&req.method==='GET')return reply({email});
+    if(path==='/api/goal')return await goalAPI(env.DB,user,req);
     return await libraryAPI(env.DB, user, req, url)
   }catch(error){
     if(error instanceof Invalid)return reply({error:error.message},error.code);
@@ -112,11 +113,40 @@ async function body(req){
   try{const x=JSON.parse(data+decoder.decode());if(object(x))return x}catch{}
   throw new Invalid('Invalid request.')
 }
+async function goalAPI(db,owner,req){
+  if(req.method==='GET'){
+    const row=await db.prepare('SELECT seconds FROM rider_goals WHERE owner=?').bind(owner).first();
+    return reply({seconds:row?.seconds??null})
+  }
+  if(req.method==='DELETE'){
+    await db.prepare('DELETE FROM rider_goals WHERE owner=?').bind(owner).run();
+    return reply({seconds:null})
+  }
+  if(req.method!=='PUT')throw new Invalid('Unsupported action.',405);
+  const {seconds}=await body(req);
+  check(Number.isInteger(seconds)&&seconds>=600&&seconds<=86400,'Enter whole seconds between 600 and 86,400.');
+  await db.prepare('INSERT INTO rider_goals(owner,seconds) VALUES (?,?) ON CONFLICT(owner) DO UPDATE SET seconds=excluded.seconds')
+    .bind(owner,seconds).run();
+  return reply({seconds})
+}
 const summary='id,title,start,distance,elapsed,moving,gain,source,hr,power,cadence,temp,pointCount,timed,preview,setup,version';
 function unpack(r){
   if(!r)throw new Invalid('Record not found.',404);
   for(let k of ['preview','points','setup'])if(r[k]!=null)r[k]=JSON.parse(r[k]);
   return r
+}
+// Match the browser's Unicode comparison. Read only names and the cursor
+// in bounded pages using the (owner,id) index. SQLite lower() folds ASCII.
+async function hasSetupName(stmt,name){
+  const normalize=s=>s.trim().normalize('NFC').toLowerCase();
+  const target=normalize(name),limit=250;
+  let after='';
+  while(true){
+    const {results}=await stmt('SELECT id,name FROM bikes WHERE owner=? AND id>? ORDER BY id LIMIT ?',after,limit).all();
+    if(results.some(row=>normalize(row.name)===target))return true;
+    if(results.length<limit)return false;
+    after=results.at(-1).id
+  }
 }
 async function libraryAPI(db,owner,req,url){
   const m=url.pathname.match(/^\/api\/(rides|bikes)(?:\/([a-f\d-]{36}))?$/);
@@ -143,6 +173,11 @@ async function libraryAPI(db,owner,req,url){
     const name=str(bike?x.name:x.title,120,true),config=JSON.stringify(setup(x.setup));
     if(!id){
       const key=crypto.randomUUID();
+      if(x.restore===true){
+        if(await hasSetupName(stmt,name))return reply({status:'duplicate'});
+        const record=await db.prepare('INSERT INTO bikes(owner,id,name,setup) SELECT ?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM bikes WHERE owner=? AND lower(trim(name))=lower(trim(?)))').bind(owner,key,name,config,owner,name).run();
+        return record.meta.changes?reply({id:key},201):reply({status:'duplicate'})
+      }
       await stmt('INSERT INTO bikes(owner,id,name,setup) VALUES (?,?,?,?)',key,name,config).run();return reply({id:key},201)
     }
     const version=num(x.version,1,1e10,true);
@@ -162,12 +197,12 @@ async function libraryAPI(db,owner,req,url){
   check(Array.isArray(x.items)&&x.items.length>0&&x.items.length<=20,'Save up to 20 rides at a time.');
   const result=[];
   for(const item of x.items){
-    try{result.push(await insertRide(db,owner,validate(item)))}
+    try{result.push(await insertRide(db,owner,validate(item),x.restore===true))}
     catch(e){if(e instanceof Invalid)result.push({status:'skipped',error:e.message});else throw e}
   }
   return reply({result},201)
 }
-async function insertRide(db,owner,r){
+async function insertRide(db,owner,r,restore=false){
   // A timed activity normally shares a start across exports. Allow nearby
   // starts only when both distance and duration agree within a tight band.
   const fingerprint=await digest(JSON.stringify(r.start?[r.start,Math.round(r.distance/25),Math.round((r.elapsed||0)/15)]:[Math.round(r.distance),r.preview,r.elapsed,r.pointCount?null:r.title]));
@@ -176,6 +211,7 @@ async function insertRide(db,owner,r){
   const params=r.start?[fingerprint,iso(-60000),iso(60000),r.distance,Math.max(30,r.distance*.035),r.elapsed,r.elapsed,Math.max(45,r.elapsed*.04)]:[fingerprint];
   let existing=await db.prepare('SELECT id,pointCount,timed,version FROM rides WHERE owner=? AND '+query+' ORDER BY timed DESC,pointCount DESC LIMIT 1').bind(owner,...params).first();
   if(existing){
+    if(restore)return {id:existing.id,status:'duplicate'};
     if((!existing.pointCount&&r.pointCount)||(r.timed&&!existing.timed)){
       const updated=await db.prepare('UPDATE rides SET points=?,pointCount=?,preview=?,timed=?,source=?,distance=?,elapsed=COALESCE(?,elapsed),moving=COALESCE(?,moving),gain=COALESCE(?,gain),hr=COALESCE(?,hr),power=COALESCE(?,power),cadence=COALESCE(?,cadence),temp=COALESCE(?,temp),version=version+1 WHERE owner=? AND id=? AND version=?').bind(r.points,r.pointCount,r.preview,r.timed,r.source,r.distance,r.elapsed,r.moving,r.gain,r.hr,r.power,r.cadence,r.temp,owner,existing.id,existing.version).run();
       if(updated.meta.changes)return {id:existing.id,status:'upgraded'}

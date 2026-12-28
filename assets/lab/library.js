@@ -1,3 +1,6 @@
+import {mountGoals} from './goals.js';
+import {mountInsights} from './insights.js';
+import {mountTransfer} from './transfer.js';
 import {api} from './session.js';
 import {mountPlan} from './plan.js';
 import {mountReplay} from './replay.js';
@@ -38,7 +41,11 @@ modal.onclick=e=>{if(e.target===modal){
 }};
 const see=id=>location.assign(id?'/library?id='+encodeURIComponent(id):'/library');
 const details=id=>api('rides/'+encodeURIComponent(id));
-const saveBatch=async items=>(await api('rides','POST',{items})).result;
+const saveBatch=async (items,{restore=false}={})=>(await api('rides','POST',{items,restore})).result;
+function transfer(id){
+ const el=open('Export & restore');
+ cleanDialog=mountTransfer(el,{rides,presets,loadRide:details,api,saveBatch,selectedRideId:id,done:()=>location.reload()})
+}
 async function list(key){
  const data=[];let page;
  do{page=await api(key+'?offset='+data.length);data.push(...page.items)}while(page.more);
@@ -66,6 +73,7 @@ $('me').onclick=()=>{
 document.querySelector('nav a[href="'+route+'"]')?.setAttribute('aria-current','page');
 document.addEventListener('click',e=>{
  const t=e.target.closest('button');if(!t)return;
+ if(t.hasAttribute('data-transfer'))transfer(t.dataset.transfer||null);
  if(t.hasAttribute('data-import'))importer();
  if(t.hasAttribute('data-add'))editor();
  if(t.hasAttribute('data-bike'))editor(null,true);
@@ -79,11 +87,12 @@ function mini(points){
 }
 function history(){
  const completed=rides.filter(x=>x.elapsed>0),sum=k=>completed.reduce((n,r)=>n+(r[k]||0),0);
- main.innerHTML=hero('My rides',actions)+(!rides.length?
+ main.innerHTML=hero('My rides',actions+'<button class="secondary" data-transfer>Export & restore</button>')+(!rides.length?
  '<section class="first"><div><div class="over">FULLERTON, CA</div><h2>Take the first lap</h2><p>Explore 11.05 miles of the Fullerton Loop. Add your own rides to keep a personal record of times, equipment and conditions.</p><a class="primary" href="/">Ride Fullerton</a></div></section><section class="intro"><div><h3>Bring your rides</h3><p>Choose a Strava or Garmin export, a FIT, GPX or TCX file, or a CSV summary. Review the rides before saving.</p><button class="secondary" data-import>Choose files</button></div><div><h3>Set up the bike</h3><p>Save tires, pressures and weight once. Each ride remembers the settings you used that day.</p><a class="secondary" href="/garage">Open garage</a></div><div><h3>Plan a lap</h3><p>Compare two setups on the same course and see how power, rolling resistance and wind affect your time.</p><a class="secondary" href="/plan">Try the planner</a></div></section>':
  '<div class="historySummary">'+stats([['Timed rides',completed.length],['Distance',mi(sum('distance'))+' mi'],['Elapsed',clock(sum('elapsed'))],['Climbing',completed.some(r=>r.gain!=null)?value(sum('gain')*FT,'ft'):'—']])+'<a class="trailLink" href="/"><span>Fullerton Loop</span>Ride the trail</a></div>'+
  '<div class="filters"><input id="search" type="search" placeholder="Search rides, bikes or notes" aria-label="Search rides, bikes or notes"><select aria-label="Type" id="type"><option value="">All activities</option><option value="timed">GPS replay</option><option value="summary">Summaries</option><option value="route">Saved courses</option></select><select aria-label="Sort rides" id="sort"><option>Newest</option><option>Oldest</option><option>Longest</option><option>Most climbing</option></select></div><p class="muted small" id="count"></p><div id="rows"></div><div id="more"></div>');
  if(!rides.length)return;
+ $('count').insertAdjacentHTML('beforebegin','<a class="history-insights" href="/insights">See trends & repeat efforts ↗</a>');
  let limit=40;
  function update(){
   const q=$('search').value.toLowerCase().trim(),type=$('type').value;
@@ -106,8 +115,8 @@ function garage(){
  '<section class="blank"><h2>What are you riding?</h2><p>Start with your bike and tires. Add pressures, rider weight or your usual power when you have them.</p><button class="primary" data-bike>Save a setup</button></section>');
  main.querySelectorAll('[data-edit]').forEach(button=>button.onclick=()=>editor(presets[+button.dataset.edit],true))
 }
-function plan(){
- main.innerHTML=hero('Plan a ride')+'<p class="sub">Compare two scenarios on Fullerton or a course saved from a GPS file. Times are estimates.</p><div id="scenarios"></div>';
+async function plan(){
+ main.innerHTML=hero('Plan a ride','<a class="secondary" href="#departure">Departure & calendar ↓</a>')+'<p class="sub">Compare two scenarios on Fullerton or a course saved from a GPS file. Set a start time to check daylight or download a calendar event.</p><div id="scenarios"></div>';
  const fullerton={id:'fullerton',title:'Fullerton Loop',distance:course.total,gain:329,points:LOOP.profile.map(([d,e])=>[0,0,e,null,d])};
  const options=rides.filter(r=>r.pointCount>1),list=presets.slice(),match=rides.find(r=>r.id===selected);
  if(match){
@@ -115,7 +124,8 @@ function plan(){
    const stops=s.stops??(match.elapsed!=null&&match.moving!=null?Math.max(0,match.elapsed-match.moving)/60:null);
    list.unshift({id:match.id,name:'From '+match.title,setup:{...s,watts:s.watts||match.power,windMph,stops}})
  }
- mountPlan($('scenarios'),{fullerton,rides:options,presets:list,loadRide:details,selectedRideId:selected,selectedPresetId:params.get('preset')||match?.id})
+ const goal=await api('goal').catch(()=>null);
+ mountPlan($('scenarios'),{fullerton,goal:goal?.seconds,rides:options,presets:list,loadRide:details,selectedRideId:selected,selectedPresetId:params.get('preset')||match?.id})
 }
 async function detail(){
  const r=await details(selected);
@@ -126,13 +136,22 @@ async function detail(){
  const config=setupRows(r.setup,esc);
  main.innerHTML='<a class="crumb" href="/library">All rides</a>'+hero(r.title,'<button class="primary" id="edit">Edit ride</button>',date(r)+' · '+source(r))+
  '<section class="card summary">'+stats(metrics)+'</section><div class="detailGrid"><div>'+
- (matched?'<a class="fullerton" href="/?ride='+r.id+'"><span>Matched to Fullerton Loop</span><strong>Ride with this pace</strong></a>':'')+
+ (matched?'<a class="fullerton" href="/?ride='+r.id+'"><span>Matched to Fullerton Loop</span><strong>Ride with this pace</strong></a><a class="secondary" href="/?against='+r.id+'">Use as ghost rider ↗</a>':'')+
  (r.pointCount?'<div id="replay"></div>':'<section class="card"><h3>Ride summary</h3><p>This entry has no GPS trace. Import the matching original activity to add a replay.</p></section>')+
  (sensors.length?'<section class="card"><h3>Sensors</h3>'+stats(sensors.map(([k,v,u])=>[k,value(v,u)]))+'</section>':'')+
  '<div class="actions">'+(r.elapsed?'<a class="secondary" href="/compare?id='+r.id+'">Compare rides</a>':'')+(r.pointCount?'<a class="secondary" href="/plan?id='+r.id+'">Plan this course</a>':'')+'</div>'+
  '<p class="muted small">'+(r.pointCount?(r.timed?'Playback uses recorded timing. ':'Untimed course preview. ')+(matched?'The 3D illustration follows the Fullerton trail. ':'The trace shows this course independently of the Fullerton illustration. '):'')+'Moving time and ascent may be estimated when absent from the export.</p></div>'+
  '<aside class="card"><h3>Setup & conditions</h3>'+(config||'<p>Record your equipment, effort and trail conditions for this ride.</p>')+'<div class="actions"><button class="secondary" id="adjust">'+(config?'Edit setup':'Add details')+'</button>'+(r.setup.bike?'<button class="secondary" id="remember">Save as preset</button>':'')+'</div></aside></div>';
+ main.querySelector('.sectionTitle .actions').insertAdjacentHTML('beforeend','<button type="button" class="secondary" data-transfer="'+r.id+'">Export</button>');
  if(r.pointCount)mountReplay($('replay'),r);
+ main.querySelector('aside').insertAdjacentHTML('beforeend','<p><a class="secondary" href="/insights?id='+r.id+'">Explore similar rides ↗</a></p>');
+ if(matched){
+   const current=libraryPace(r,course);
+   const items=LoopGuide.splits(course,current,null);
+   const fmt=x=>x==null?'—':LoopGuide.clock(x);
+   const links=items.map(x=>'<a href="/?ride='+r.id+'#chapter='+(x.i+1)+'"><span>'+String(x.i+1).padStart(2,'0')+'</span><strong>'+esc(x.name)+'</strong><span>'+fmt(x.seconds)+'</span></a>');
+   main.querySelector('aside').insertAdjacentHTML('beforeend','<details class="lapSplits"><summary>Fullerton splits · 24 chapters</summary><p class="small muted">Elapsed time includes stops. Gaps indicate an uncertain match. Select a chapter to replay.</p>'+links.join('')+'</details>')
+ }
  $('adjust').onclick=$('edit').onclick=()=>editor(r);
  if($('remember'))$('remember').onclick=()=>editor(null,true,r.setup)
 }
@@ -155,8 +174,31 @@ function comparison(){
    choices.sort((a,b)=>a[1]-b[1]);$(other).value=choices[0][0]
  }
  suggest('a','b');
+ if(data.some(x=>x.id===params.get('b')&&x.id!==$('a').value))$('b').value=params.get('b');
+ let request=0;
+ async function splits(a,b){
+   const rev=++request;
+   if(!a.timed||!b.timed)return;
+   try{
+     const [x,y]=await Promise.all([details(a.id),details(b.id)]);
+     if(rev!==request)return;
+     const list=LoopGuide.splits(course,libraryPace(y,course),libraryPace(x,course));
+     const valid=list.filter(r=>r.gap!=null);
+     if(!valid.length)return;
+     const fastest=valid.reduce((m,r)=>r.gap<m.gap?r:m);
+     const url='/?ride='+b.id+'&against='+a.id;
+     const max=Math.max(1,...valid.map(r=>Math.abs(r.gap)));
+     const bars=list.map(r=>{
+       const pct=r.gap==null?0:Math.abs(r.gap)/max*47;
+       const status=r.gap==null?'uncertain GPS':LoopGuide.delta(r.gap);
+       return '<a aria-label="'+esc('Replay '+r.name+', B '+status)+'" title="'+esc(r.name+' · '+status)+'" href="'+url+'#chapter='+(r.i+1)+'"><i style="height:'+Math.max(2,pct)+'%;'+(r.gap<=0?'bottom':'top')+':50%;background:'+(r.gap==null?'#848984':r.gap<=0?'#cdf753':'#fbb77e')+'"></i></a>'
+     }).join('');
+     $('compareResult').insertAdjacentHTML('afterbegin','<section class="chapterCompare"><div><h3>Fullerton · '+valid.length+' matched splits</h3><p>'+ (fastest.gap<-.5?'B gained the most at '+esc(fastest.name)+' · '+LoopGuide.clock(fastest.gap):'See how the gap changes along the lap.')+'</p></div><a href="'+url+'" class="primary">Ride B against A</a><div class="splitChart"><div>Time gained by B <span>↑ Faster &nbsp; ↓ Slower</span></div><div class="timeBars">'+bars+'</div><div class="splitLegend">Chapter 1<span>24</span></div></div><details class="lapSplits"><summary>Compare chapter times</summary><p>Elapsed seconds include stops. Unreliable sections are excluded.</p>'+valid.map(r=>'<a href="'+url+'#chapter='+(r.i+1)+'"><strong>'+esc(r.name)+'</strong><span>'+LoopGuide.clock(r.other)+' → '+LoopGuide.clock(r.seconds)+'</span><em>'+LoopGuide.delta(r.gap)+'</em></a>').join('')+'</details></section>')
+   }catch{/* Independent routes keep their overall comparison only. */}
+ }
  function paint(){
    const a=find('a'),b=find('b'),gap=b.elapsed-a.elapsed;
+   splits(a,b);
    const row=(label,x,y,u='')=>'<tr><th scope="row">'+esc(label)+'</th><td>'+esc(x==null||x===''?'—':x+u)+'</td><td>'+esc(y==null||y===''?'—':y+u)+'</td></tr>';
    $('compareResult').innerHTML='<div class="over">ELAPSED TIME · B VS A</div><h2>'+(gap?clock(Math.abs(gap))+(gap>0?' longer':' shorter'):'Same elapsed time')+'</h2><p class="muted">'+(similarity(a,b)>.16?'Course match is uncertain. Compare the routes before drawing conclusions.':'Similar course estimates. Conditions may still differ.')+'</p><table><thead><tr><th>Measure</th><th>A</th><th>B</th></tr></thead><tbody>'+
     row('Distance',mi(a.distance),mi(b.distance),' mi')+row('Elapsed',clock(a.elapsed),clock(b.elapsed))+row('Moving',clock(a.moving),clock(b.moving))+row('Stopped',...([a,b].map(r=>r.moving==null?null:clock(r.elapsed-r.moving))))+row('Moving speed',pace(a),pace(b))+row('Ascent',ascent(a),ascent(b))+
@@ -168,6 +210,10 @@ function comparison(){
 async function init(){
  const me=await api('me');email=me.email;$('me').textContent=email.slice(0,1).toUpperCase();
  [rides,presets]=await Promise.all([route==='/garage'?[]:list('rides'),list('bikes')]);
- if(route==='/garage')garage();else if(route==='/plan')plan();else if(route==='/compare')comparison();else if(selected)await detail();else history()
+ if(route==='/insights'){
+   main.innerHTML='<div id="goals"></div><div id="historyInsights"></div>';
+   mountInsights($('historyInsights'),{rides,presets,selectedRideId:selected,loadRide:details});
+   await mountGoals($('goals'),{rides,loadRide:details,api,examples:!!document.querySelector('meta[name="examples-local"]')})
+ }else if(route==='/garage')garage();else if(route==='/plan')await plan();else if(route==='/compare')comparison();else if(selected)await detail();else history()
 }
 init().catch(e=>{main.innerHTML='<h1>Unable to open this page</h1><p>'+esc(e.message)+'</p><a href="/library" class="primary">My rides</a>'});

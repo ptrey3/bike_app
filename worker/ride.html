@@ -7,7 +7,7 @@
 <meta name="description" content="Ride the Fullerton Loop in Orange County from the handlebars. Follow a mapped 11.05-mile course, scrub the elevation profile or jump to a landmark.">
 <meta name="theme-color" content="#172321">
 <link rel="icon" href="mark.svg">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="guide.css">
 </head>
 <body>
 <main id="ride" aria-label="Fullerton Loop virtual mountain bike ride">
@@ -28,10 +28,27 @@
   <div class="location"><i data-i="pin"></i>Fullerton, CA</div>
   <nav>
   <a class="glass rideLibrary" href="/library" aria-label="My rides" title="My rides, gear and planning"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16M4 9h16v11H4zM9 13h6"/></svg><span>My rides</span></a>
+  <a class="glass rideLibrary statsLink" href="/insights">Insights</a>
   <button id="chapters" class="glass" aria-label="Chapters"><i data-i="list"></i><span>Chapters</span></button>
   <button id="info" class="glass circle" aria-label="Ride information" title="Ride information"><i data-i="info"></i></button>
   </nav>
 </header>
+<button id="guide" aria-label="Ride guide" title="Terrain ahead, daylight and splits">
+  <span class="ahead"><svg viewBox="0 0 72 28" aria-hidden="true"><path id="hillShape" fill="currentColor" opacity=".16"/><polyline id="hillLine" stroke="currentColor" stroke-width="2" fill="none"/></svg>
+    <span><strong id="cue"><span id="nextName">Trail ahead</span><span id="toNext"></span></strong><small id="cueInfo"></small></span>
+  </span>
+  <span class="paceRead"><strong id="rideClock">0:00</strong><small id="rideGap">Ride guide</small></span>
+  <svg width="12" height="16" viewBox="0 0 12 16" aria-hidden="true"><path d="M3 3l5 5-5 5" stroke="currentColor" stroke-width="1.8" fill="none"/></svg>
+</button>
+<div id="rideTools">
+  <button class="glass" id="climate" aria-label="Time and weather" title="Time and weather">
+    <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M10 5V2M5 7 3 5M3 11H1m15-5 2-2M6 15a5.5 5.5 0 1 1 9-6"/><path d="M10 21a3.7 3.7 0 1 1 .8-7.3 5 5 0 0 1 9.7 1.7A3 3 0 0 1 19 21Z"/></svg><span id="skyBadge">Clear</span>
+  </button>
+  <button class="glass" id="ghost" aria-label="Ghost rider" title="Show the comparison rider" aria-pressed="false">
+    <svg aria-hidden="true" width="23" height="23" viewBox="0 0 26 25" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="17" cy="4" r="1.7" fill="currentColor"/><path d="m8 9 4-3 5 5h4M12 6 8 11l5 3v5M2 5h5M1 9h3"/><circle cx="5.5" cy="18" r="4.2"/><circle cx="20.5" cy="18" r="4.2"/></svg><span id="ghostBadge">Ghost</span>
+  </button>
+</div>
+<div id="ghostStatus" role="status" hidden></div>
 <section id="player" aria-label="Ride player">
   <div class="scene-details">
     <button class="now" id="current" title="Current chapter and real ride footage">
@@ -45,7 +62,7 @@
   </div>
   <div class="timeline">
     <svg id="profile" viewBox="0 0 1200 60" preserveAspectRatio="none" aria-hidden="true"></svg>
-    <div class="line"></div><div class="progress"></div><div class="markers"></div><div id="thumb"></div>
+    <div id="pacer" hidden></div><div class="line"></div><div class="progress"></div><div class="markers"></div><div id="thumb"></div>
     <input type="range" min="0" step="any" value="0" aria-label="Ride distance" id="seek">
     <output id="tip" for="seek" hidden></output>
   </div>
@@ -69,5 +86,5 @@
 </dialog>
 </main>
 <script src="route.js"></script><script src="heights.js"></script><script src="relief.js"></script><script src="course.js"></script><script src="basemap.js"></script><script src="contours.js"></script>
-<script src="three.min.js"></script><script src="art.js"></script><script src="fl3-buildings.js"></script><script src="fl3-homes.js"></script><script src="fl3-flora.js"></script><script src="vegetation.js"></script><script src="loop.js"></script><script src="shared.js"></script><script src="alignment.js"></script><script src="plants.js"></script><script src="trees.js"></script><script src="surfaces.js"></script><script src="vehicle.js"></script><script src="fallback.js"></script><script src="skyline.js"></script><script src="horizon.js"></script><script src="fl4-landmarks.js"></script><script src="trail.js"></script><script src="pace.js"></script><script src="activity.js"></script><script src="player.js"></script>
+<script src="three.min.js"></script><script src="art.js"></script><script src="fl3-buildings.js"></script><script src="fl3-homes.js"></script><script src="fl3-flora.js"></script><script src="vegetation.js"></script><script src="loop.js"></script><script src="shared.js"></script><script src="alignment.js"></script><script src="plants.js"></script><script src="trees.js"></script><script src="surfaces.js"></script><script src="vehicle.js"></script><script src="fallback.js"></script><script src="skyline.js"></script><script src="horizon.js"></script><script src="fl4-landmarks.js"></script><script src="trail.js"></script><script src="pace.js"></script><script src="activity.js"></script><script src="suncalc.js"></script><script src="daylight.js"></script><script src="atmosphere.js"></script><script src="ghost.js"></script><script src="rival.js"></script><script src="conditions.js"></script><script src="guide.js"></script><script src="ride-panel.js"></script><script src="player.js"></script>
 <script type="module" src="/ride/saved.js"></script></body></html>

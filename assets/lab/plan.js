@@ -1,3 +1,4 @@
+import {mountTrip} from './trip.js';
 // Experimental steady-state cycling scenarios. No targets, activity history or API inputs.
 const LB=2.20462262185, MILE=1609.344, MPH=0.44704, FT=3.280839895;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -151,7 +152,7 @@ const method=`<details class="plan-method">
   <p>The time ranges combine 10% higher power with 20% less rolling resistance at one end and 10% lower power with 20% more rolling resistance at the other. They illustrate sensitivity to assumptions, without assigning probabilities.</p>
   <p>Model references include <a href="https://pubmed.ncbi.nlm.nih.gov/28121252/" target="_blank" rel="noopener noreferrer">Martin et al. on road cycling power</a> and <a href="https://www.nasa.gov/aeronautics/aeronautics-stem/bga/drag-equation/" target="_blank" rel="noopener noreferrer">NASA’s drag equation</a>. The trail assumptions are illustrative.</p>
 </details>`;
-export function mountPlan(root,{rides=[],presets=[],loadRide,fullerton,selectedRideId,selectedPresetId}={}){
+export function mountPlan(root,{rides=[],presets=[],loadRide,fullerton,goal,selectedRideId,selectedPresetId}={}){
   const routes=[fullerton,...rides.filter(r=>r&&!restricted(r)&&r.id!==fullerton?.id)];
   const valid=presets.filter(cleanPreset);
   let main;
@@ -190,7 +191,7 @@ export function mountPlan(root,{rides=[],presets=[],loadRide,fullerton,selectedR
       <div class="plan-panel">
         <div class="plan-overline">Estimated elapsed time · B compared with A</div>
         <h2 data-head aria-live="polite" aria-atomic="true"></h2>
-        <p class="plan-sub" data-why></p>
+        <p class="plan-sub" data-why></p><div class="plan-target" data-goal></div>
         <div class="plan-records">${['A','B'].map((n,i)=>`<div class="plan-case plan-case-${i}">
           <div class="plan-mainline"><b>${n}</b><div class="plan-title" data-title="${i}"></div><strong data-time="${i}"></strong></div>
           <div class="plan-case-note" data-detail="${i}"></div>
@@ -202,7 +203,7 @@ export function mountPlan(root,{rides=[],presets=[],loadRide,fullerton,selectedR
         <p class="plan-note" data-quality hidden></p>
         <button type="button" data-match hidden>Match B to A’s effort, wind and stops</button>
       </div>
-      <div class="plan-panel plan-impact">
+      <div data-trip id="departure"></div><div class="plan-panel plan-impact">
         <h3>What changes B?</h3>
         <p class="plan-sub">Time change with one adjustment at a time.</p>
         <div data-effects></div>
@@ -210,6 +211,7 @@ export function mountPlan(root,{rides=[],presets=[],loadRide,fullerton,selectedR
       ${method}
     </div></div>`;
   root.replaceChildren(host);
+  const updateTrip=mountTrip($('[data-trip]'));
   const route=$('[data-route]'),preset=$('[data-preset]');
   const title=i=>String(routes[i]?.title|| (i===0?'Fullerton Loop':'Imported GPS route'));
   for(let i=0;i<routes.length;i++)route.add(new Option(title(i),String(i)));
@@ -240,11 +242,16 @@ export function mountPlan(root,{rides=[],presets=[],loadRide,fullerton,selectedR
   function render(){
     if(closed)return;
     const [A,B]=a.map(v=>simulate(v.profile,v.setup));
+    updateTrip([A,B].map((row,i)=>({elapsed:row.elapsed,fullerton:a[i].index===0,wind:a[i].setup.windMph})));
     const deltaB=comparePlans(A,B),ranges=a.map(v=>uncertainty(v.profile,v.setup));
     const upper=Math.max(...ranges.map(v=>v.high));
     $('[data-head]').textContent=summary(deltaB.elapsed);
     $('[data-mini]').textContent='A '+dur(A.elapsed)+' · B '+dur(B.elapsed);
     $('[data-mini-gap]').textContent='B − A  '+deltaTime(deltaB.elapsed);
+    const eligible=[A,B].map((v,i)=>a[i].index===0?(i?'B ':'A ')+deltaTime(v.elapsed-(goal||0)):'').filter(Boolean);
+    const hasGoal=Number.isInteger(goal)&&goal>=600&&goal<=86400;
+    $('[data-goal]').hidden=!eligible.length;
+    $('[data-goal]').innerHTML=hasGoal?'<b>Fullerton goal · '+dur(goal)+'</b><br>'+eligible.join(' &nbsp; · &nbsp; ')+' vs goal, including stops<br><a href="/#personal=1">Ride against my goal ↗</a>':'<a href="/insights">Set a Fullerton time goal ↗</a>';
     const changed=controls.filter(([k])=>Math.abs(a[0].setup[k]-a[1].setup[k])>1e-6);
     $('[data-why]').textContent=a[0].index!==a[1].index?'B compared with A on different routes. Both terrain and setup can affect time.':
       changed.length===0?'Both scenarios use the same route and assumptions.':

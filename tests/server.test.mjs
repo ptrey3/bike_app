@@ -4,7 +4,9 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import {fetchRide} from '../worker/server.js'
 const db=new DatabaseSync(':memory:')
-db.exec(fs.readFileSync('drizzle/0000_rider_library.sql','utf8').replaceAll('--> statement-breakpoint',''))
+for(const filename of fs.readdirSync('drizzle').filter(n=>/^\d+_[\w-]+\.sql$/.test(n)).sort()){
+ db.exec(fs.readFileSync('drizzle/'+filename,'utf8').replaceAll('--> statement-breakpoint',''))
+}
 const DB={prepare(sql){return {bind(...args){const s=db.prepare(sql);return {first:()=>s.get(...args),all:()=>({results:s.all(...args)}),run:()=>({meta:s.run(...args)})}}}}}
 const url='https://example.test'
 const pages={ride:'ride __VIEWER__',library:'library __VIEWER__',login:'Sign in',assets:{'../assets/ride/trail.js':'illustration'}}
@@ -28,6 +30,44 @@ test('gating, authentication and request protections',async()=>{
  assert.equal((await a('/api/rides','POST',{items:[gps]},{'Content-Type':'text/plain'})).status,400)
  assert.equal((await b('/ride/trail.js')).value,'illustration')
 })
+test('each rider can persist, replace and clear one private goal',async()=>{
+ const first=await actor('goal-1'),second=await actor('goal-2')
+ const path='/api/goal',result=seconds=>({status:200,value:{seconds}})
+ assert.deepEqual(await first(path),result(null))
+ assert.deepEqual(await first(path,'PUT',{seconds:600,owner:'goal-2'}),result(600))
+ assert.deepEqual(await second(path+'?owner=goal-1'),result(null))
+ assert.deepEqual(await second(path,'PUT',{seconds:4410}),result(4410))
+ const reopened=await actor('goal-1')
+ assert.deepEqual(await reopened(path),result(600))
+ assert.deepEqual(await reopened(path,'PUT',{seconds:86400}),result(86400))
+ assert.deepEqual(await first(path),result(86400))
+ assert.deepEqual(await second(path),result(4410))
+ assert.deepEqual(await first(path+'?owner=goal-2','DELETE'),result(null))
+ assert.deepEqual(await first(path),result(null))
+ assert.deepEqual(await first(path,'DELETE'),result(null))
+ assert.deepEqual(await second(path),result(4410))
+})
+
+test('goal writes enforce the viewer, origin, method and whole-second range',async()=>{
+ const path='/api/goal',user=await actor('goal-3')
+ const valid={seconds:3600}
+ assert.equal((await user(path,'PUT',valid)).status,200)
+ for(const method of ['GET','PUT','DELETE']){
+   const data=method==='PUT'?{seconds:4000}:undefined
+   assert.equal((await req(null,path,method,data)).status,401)
+   assert.equal((await req('goal-3',path,method,data)).status,403)
+   assert.equal((await user(path,method,data,{Origin:'https://other.test'})).status,403)
+   assert.equal((await user(path,method,data,{'Sec-Fetch-Site':'cross-site'})).status,403)
+ }
+ for(const method of ['POST','PATCH'])assert.equal((await user(path,method,valid)).status,405)
+ for(const seconds of [null,undefined,true,'600',599,600.5,86401,[],{}]){
+   assert.equal((await user(path,'PUT',{seconds})).status,400)
+ }
+ assert.equal((await user(path,'PUT',valid,{'Content-Type':'text/plain'})).status,400)
+ assert.equal((await user(path,'PUT')).status,413)
+ assert.deepEqual((await user(path)).value,valid)
+})
+
 test('two isolated riders, richer duplicate, versioning and deletion',async()=>{
  const resp=await a('/api/rides','POST',{items:[record,gps,gps]})
  assert.equal(resp.status,201);assert.deepEqual(resp.value.result.map(r=>r.status),['added','upgraded','duplicate'])
@@ -71,3 +111,102 @@ test('manual edits update moving time but never change recorded timing',async()=
  }
  assert.equal((await a('/plan/')).status,302)
 });
+
+test('restore inserts new GPS data but never upgrades a matching saved summary',async()=>{
+ const first=await actor('restore-rides-1'),second=await actor('restore-rides-2')
+ const summary={...record,title:'Keep this summary',setup:{bike:'Original',notes:'Keep me'}}
+ const richer={...gps,title:'Imported GPS',setup:{bike:'Different'},power:180}
+ const other={...richer,start:'2026-01-11T07:10:00Z'}
+ const initial=(await first('/api/rides','POST',{items:[summary]})).value.result[0]
+ const path='/api/rides/'+initial.id
+ const before=(await first(path)).value
+ assert.equal(before.source,'CSV');assert.equal(before.version,1);assert.deepEqual(before.points,[])
+ const insert=(user,items)=>user('/api/rides','POST',{restore:true,items})
+ // The GPS start is five seconds later. Exercise the nearby-start match too.
+ const response=await insert(first,[summary,richer,other,other])
+ assert.equal(response.status,201)
+ const rows=response.value.result
+ assert.deepEqual(rows.map(r=>r.status),['duplicate','duplicate','added','duplicate'])
+ assert.equal(rows[0].id,initial.id);assert.equal(rows[1].id,initial.id)
+ assert.equal(rows[2].id,rows[3].id);assert.notEqual(rows[2].id,initial.id)
+ assert.deepEqual((await first(path)).value,before)
+ const gpsPath='/api/rides/'+rows[2].id
+ const saved=(await first(gpsPath)).value
+ assert.equal(saved.timed,1);assert.equal(saved.pointCount,3);assert.equal(saved.power,180)
+ assert.equal((await insert(first,[other])).value.result[0].status,'duplicate')
+ assert.deepEqual((await first(gpsPath)).value,saved)
+ assert.equal((await first('/api/rides')).value.items.length,2)
+ const independent=(await insert(second,[richer,other])).value.result
+ assert.deepEqual(independent.map(r=>r.status),['added','added'])
+ assert.equal((await second(path)).status,404)
+ assert.equal((await first('/api/rides/'+independent[0].id)).status,404)
+ assert.deepEqual((await first(path)).value,before)
+})
+
+test('restore matches trimmed case-insensitive setup names within one account',async()=>{
+ const first=await actor('restore-kits-1'),second=await actor('restore-kits-2')
+ const kit={name:'Trail One',setup:{bike:'Original',frontPsi:18,notes:'Preserve this setup'}}
+ const conflict={name:'  tRAIL oNe  ',setup:{bike:'Replacement',frontPsi:31},restore:true}
+ const original=await first('/api/bikes','POST',kit)
+ const path='/api/bikes/'+original.value.id,before=(await first(path)).value
+ const response=await first('/api/bikes','POST',conflict)
+ assert.equal(response.status,200);assert.deepEqual(response.value,{status:'duplicate'})
+ assert.deepEqual((await first(path)).value,before)
+ assert.equal((await first('/api/bikes')).value.items.length,1)
+ const other=await second('/api/bikes','POST',conflict)
+ assert.equal(other.status,201);assert.ok(other.value.id);assert.notEqual(other.value.id,original.value.id)
+ assert.equal((await second(path)).status,404)
+ const copied=(await second('/api/bikes/'+other.value.id)).value
+ assert.equal(copied.name,'tRAIL oNe');assert.deepEqual(copied.setup,conflict.setup)
+ assert.equal((await second('/api/bikes','POST',{...kit,restore:true})).value.status,'duplicate')
+ assert.equal((await second('/api/bikes')).value.items.length,1)
+ assert.deepEqual((await second('/api/bikes/'+other.value.id)).value,copied)
+})
+
+test('setup restore matches Unicode case and equivalent spellings beyond one page',async()=>{
+ const owner='restore-unicode',first=await actor(owner),second=await actor('restore-unicode-other')
+ const seed=db.prepare('INSERT INTO bikes(owner,id,name,setup) VALUES (?,?,?,?)')
+ for(let i=0;i<251;i++)seed.run(owner,'00000000-0000-4000-8000-'+String(i).padStart(12,'0'),'Kit '+i,'{}')
+ const id='ffffffff-ffff-4fff-8fff-ffffffffffff'
+ seed.run(owner,id,'Café',JSON.stringify({bike:'Original'}))
+ const before=(await first('/api/bikes/'+id)).value
+ const insert=(user,name)=>user('/api/bikes','POST',{name,setup:{bike:'Imported'},restore:true})
+ for(const name of ['  CAFÉ  ','Cafe\u0301','CAFE\u0301']){
+   const result=await insert(first,name)
+   assert.equal(result.status,200)
+   assert.deepEqual(result.value,{status:'duplicate'})
+ }
+ assert.deepEqual((await first('/api/bikes/'+id)).value,before)
+ assert.equal((await insert(first,'Cafe')).status,201)
+ assert.equal((await insert(second,'CAFÉ')).status,201)
+ assert.equal((await second('/api/bikes')).value.items.length,1)
+})
+
+test('a library backup restores saved samples and setups exactly once across accounts',async()=>{
+ const {backups,readBackup,restore}=await import('../assets/lab/transfer.js')
+ const source=await actor('restore-source'),target=await actor('restore-target')
+ const points=[[34,-118,32,0,0,88,0,0],[34.01,-118,null,250,1000,null,null,null],[34,-118,32,500,2000,125,165,84]]
+ const ride={...gps,points,setup:{bike:'Test bike',custom:[{name:'Fork',value:'8 clicks'}]}}
+ const preset={name:'Test kit',setup:{frontPsi:21,notes:'Synthetic example'}}
+ await source('/api/rides','POST',{items:[ride]})
+ await source('/api/bikes','POST',preset)
+ const list=async(user,key)=>(await user('/api/'+key)).value.items
+ const rides=await list(source,'rides'),presets=await list(source,'bikes')
+ const load=async id=>(await source('/api/rides/'+id)).value
+ const {value}=await backups(rides,presets,load).next()
+ const data=readBackup(JSON.stringify(value.data))
+ const api=async(key,method,body)=>(await target('/api/'+key,method,body)).value
+ const saveBatch=async(items,options)=>(await api('rides','POST',{items,...options})).result
+ const added=await restore(data,{api,saveBatch})
+ assert.equal(added.rides,1);assert.equal(added.presets,1);assert.equal(added.interrupted,false)
+ // Retry without a cached setup list to exercise both server-side safeguards.
+ const retried=await restore(data,{api,saveBatch})
+ assert.equal(retried.duplicates,1);assert.equal(retried.conflicts,1)
+ assert.equal(retried.rides+retried.presets+retried.unknown+retried.left,0)
+ const copies=await list(target,'rides'),kits=await list(target,'bikes')
+ assert.equal(copies.length,1);assert.equal(kits.length,1)
+ assert.notEqual(copies[0].id,rides[0].id);assert.notEqual(kits[0].id,presets[0].id)
+ const saved=(await target('/api/rides/'+copies[0].id)).value
+ assert.deepEqual(saved.points,points);assert.deepEqual(saved.setup,ride.setup)
+ assert.deepEqual(kits[0].setup,preset.setup);assert.equal(saved.version,1);assert.equal(kits[0].version,1)
+})

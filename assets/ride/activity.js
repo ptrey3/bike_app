@@ -109,7 +109,7 @@ function readActivity(text, course) {
   } else invalid();
 
   if(!points.length)invalid();
-  return matchLoop(points,course,gpx?'GPX':'TCX',meterSteps)
+  return {...matchLoop(points,course,gpx?'GPX':'TCX',meterSteps),start:new Date(start).toISOString()}
 }
 function libraryPace(ride,course){
   if(!ride.timed||!ride.points?.length)throw Error('A timed GPS track is required.');
@@ -175,6 +175,7 @@ function matchLoop(points,course,format,meterSteps){
   // short deviations by travelled distance, never by time spent stopped.
   const anchors = [{s: 0, d: 0}];
   let near = 0, close = 0;
+  const uncertain=[];
   for (let i = 1; i < count; i++) {
     const p = points[i], prev = anchors.at(-1), gap = p.s - prev.s;
     if (gap > 550) mismatch();
@@ -190,6 +191,11 @@ function matchLoop(points,course,format,meterSteps){
       const e = (ex - k * seg.dx) ** 2 + (ey - k * seg.dy) ** 2;
       const score = e + .05 * (delta - gap) ** 2;
       if (score < best) { best = score; error = e; station = d; }
+    }
+    if(error>40**2||step>110||gap>145||Math.abs(station-prev.d-gap)>80){
+      const start=Math.max(0,prev.d-12),end=Math.min(limit,prev.d+gap+35);
+      if(uncertain.length && start<=uncertain.at(-1)[1])uncertain.at(-1)[1]=Math.max(end,uncertain.at(-1)[1]);
+      else uncertain.push([start,end])
     }
     if (error < 50 ** 2) near += step;
     if (error < 25 ** 2) close += step;
@@ -225,7 +231,7 @@ function matchLoop(points,course,format,meterSteps){
     const d = s === b.s ? b.d : a.d + (b.d - a.d) * (s - a.s) / (b.s - a.s);
     return {t, s, d};
   });
-  return activityReplay(samples, distance, duration, limit, format, meterSteps);
+  return {...activityReplay(samples, distance, duration, limit, format, meterSteps),uncertain};
 }
 
 // Keep the XML tree and raw positions outside the replay closure.
@@ -235,7 +241,7 @@ function activityReplay(samples, distance, duration, limit, format, meterSteps) 
     let lo = 0, hi = count - 1;
     while (hi - lo > 1) {
       const mid = (lo + hi) >> 1;
-      if (samples[mid][key] < x || (key === 't' && samples[mid].t === x)) lo = mid;
+      if (samples[mid][key] < x-(key==='d'?1e-6:0) || (key === 't' && samples[mid].t === x)) lo = mid;
       else hi = mid;
     }
     return [samples[lo], samples[hi]];
@@ -249,8 +255,9 @@ function activityReplay(samples, distance, duration, limit, format, meterSteps) 
   // Lower bound gives the first arrival at a stationary interval.
   function timeAt(d) {
     if (!(d > 0)) return 0;
+    if (d >= limit) return duration;
     const [a, b] = bracket(Math.min(d, limit), 'd');
-    return d >= b.d ? b.t : a.t + (b.t - a.t) * (d - a.d) / (b.d - a.d);
+    return d >= b.d-1e-6 ? b.t : a.t + (b.t - a.t) * (d - a.d) / (b.d - a.d);
   }
   const distanceSource = !meterSteps ? 'GPS' : meterSteps === count - 1 ? 'TCX' : 'TCX + GPS';
   return {duration, distance, count, format, distanceSource, atTime, timeAt};

@@ -1,7 +1,10 @@
 /* Canvas fallback. Perspective strips are attached to metre marks along the same
    course as the WebGL scene. Repeated surface textures are painted locally. */
 function canvasRide(canvas,art,{centre,level,width,biome}) {
-  const c=canvas.getContext('2d',{alpha:false});
+  // Keep the foreground transparent until the last pass. The lamp only
+  // illuminates terrain and nearby objects, never the sky behind them.
+  const c=canvas.getContext('2d',{alpha:true});
+  let opts={},sun=null,ghost=null,weather,air;
   const {min,max,floor,ceil,sin,cos,abs,PI}=Math;
   const {clamp,stages,total}=window.sceneCourse;
   const labels=stages.map(s=>s.name==='Bastanchury Tunnels'?'':s.name.replace(/ (Trail|Boulevard)$/,''));
@@ -48,7 +51,7 @@ function canvasRide(canvas,art,{centre,level,width,biome}) {
     }
     a.globalCompositeOperation='overlay';a.globalAlpha=.74;
     a.drawImage(art.gravel,0,0,512,1024);
-    a.globalCompositeOperation='multiply';a.globalAlpha=shade;
+    a.globalCompositeOperation='multiply';a.globalAlpha=shade*.54;
     a.drawImage(art.canopy,0,0,512,1024);
     a.globalCompositeOperation='source-over';a.globalAlpha=1;
     if(lake){
@@ -120,6 +123,28 @@ function canvasRide(canvas,art,{centre,level,width,biome}) {
   function span(col,A,B,x,y,w,h){
     quad(col,A.x+x*A.s,A.y-y*A.s,B.x+x*B.s,B.y-y*B.s,B.x+(x+w)*B.s,B.y-(y+h)*B.s,A.x+(x+w)*A.s,A.y-(y+h)*A.s)
   }
+  // Approximate crown shadows using the same seeded tree rows as the
+  // painter. Collect their intersections before painting the ground strips
+  // so nearby leaves and the comparison rider are never painted over.
+  const shadeRows=Array.from({length:42},()=>[]);
+  function shadows(start){
+    for(const list of shadeRows)list.length=0;
+    if(weather.direct<.05)return;
+    const length=1/Math.tan(max(.16,weather.alt));
+    const dx=-sin(weather.angle),dz=-cos(weather.angle);
+    for(let t=max(0,start-26);t<=start+67;t++){
+      for(const [,x,h,w] of world(t).items){
+        if(h<5)continue;
+        const gap=min(18,h*.69*length),r=min(6,w*.23);
+        const X=x+dx*gap,Z=t-start+dz*gap;
+        if(abs(X)>r+6)continue;
+        for(let k=max(0,ceil(Z-r-.5));k<shadeRows.length&&k<Z+r-.5;k++){
+          const radius=Math.sqrt(max(0,r*r-(k+.5-Z)**2));
+          shadeRows[k].push([X,radius])
+        }
+      }
+    }
+  }
   function stripe(A,B,row){
     const dy=A.y-B.y;
     if(dy<=0||B.y>H*1.11||A.y<-H*.11)return;
@@ -141,6 +166,34 @@ function canvasRide(canvas,art,{centre,level,width,biome}) {
       const a=k0*A.s/(k0*A.s+(1-k0)*B.s),b=k1*A.s/(k1*A.s+(1-k1)*B.s);
       c.drawImage(tex,0,start+unit*a,512,(b-a)*unit,x-half,y-.64,2*half,dy/n+1.25);
     }
+    const shadow=shadeRows[row.t-floor(distance)];
+    if(shadow?.length&&kind!=='tunnel'&&dy>.25){
+      c.globalAlpha=.17*weather.direct*(1-clamp((A.z-25)/15,0,1));
+      for(const [x,r] of shadow)span('#1e2941',A,B,x-r,0,2*r,0);
+      c.globalAlpha=1
+    }
+    if(weather.wet>0&&kind!=='tunnel'){
+      // Stable depressions on the trail catch a sliver of sky. Stretch
+      // towards the viewer in the beam and break the reflection with rain.
+      if(A.z<29&&dy>1&&cos(row.t*.47)>-.32){
+        const q=sin(row.t*3.477),k=cos(row.t*.827),w=row.w*(.08+.13*(1+q));
+        const X=(A.x+B.x)*.5+k*row.w*.6*B.s,Y=(A.y+B.y)*.5;
+        c.globalAlpha=weather.wet*(.11+.12*(1-q)+.1*weather.beam);
+        c.fillStyle='#cce5ee';c.beginPath();
+        for(let j=0;j<18;j++){
+          const a=j*PI/9,b=.85+.18*sin(j*7.3+row.t)+.1*sin(j*2.7);
+          c.lineTo(X+w*B.s*b*cos(a),Y+dy*(.1+.05*k)*b*sin(a))
+        }
+        c.fill();
+        for(let j=0;j<3;j++){
+          const ripple=sin(weather.clock*8+row.t+2.4*j);
+          rect('#effbff',X+(ripple-.5)*w*B.s*.55,Y+dy*.09*(j-1),w*B.s*(.34+.19*ripple),min(1.2,dy*.07))
+        }
+      }
+      c.globalAlpha=1
+    }
+    const haze=zFog((A.z+B.z)*.5);
+    if(haze>.002){c.globalAlpha=haze;rect(air,-W*.2,B.y-.75,W*1.4,dy+1.5);c.globalAlpha=1}
   }
   function fence(A,B,x,t,metal){
     const H=metal?1.76:1.02,v=metal?.046:.125;
@@ -221,7 +274,13 @@ function canvasRide(canvas,art,{centre,level,width,biome}) {
     for(let i=items.length-1;i>=0;i--){
       const [img,X,h,w]=items[i],left=x+(X-w*.5)*s,sz=w*s;
       if(left>W*1.15||left+sz<-W*.15||y-(h-.12)*s>H*1.14||sz<2)continue;
-      c.drawImage(img,left,y-(h-.048)*s,sz,h*s)
+      if(!weather.reducedMotion&&z<32&&weather.wind>0){
+        // Shear above each root, keeping the contact point stationary.
+        const gust=.67+.33*sin(t*.69+weather.clock*2.1+X);
+        const lean=clamp(weather.cross,-12,12)*gust*(h<1?.012:.003);
+        c.save();c.transform(1,0,-lean,1,lean*y,0);
+        c.drawImage(img,left,y-(h-.048)*s,sz,h*s);c.restore()
+      }else c.drawImage(img,left,y-(h-.048)*s,sz,h*s)
     }
     if((b==='green'&&(t<1210||t>13064&&t<14122))||b==='dam'||(b==='creek'&&t%117<24))fence(A,B,-2.41,t,false);
     if(b==='dam')fence(A,B,2.7,t,false);
@@ -233,8 +292,128 @@ function canvasRide(canvas,art,{centre,level,width,biome}) {
       c.drawImage(art['s'+name],u-.91*s,y-2.07*s,1.82*s,.78*s)
     }
   }
+  const rgb=a=>'rgb('+a.map(v=>Math.round(255*clamp(v,0,1))).join(',')+')';
+  const fract=x=>x-floor(x);
+  const zFog=z=>1-Math.exp(-((z*weather.density)**2));
+  // Feather the painted ridge so it blends with changing sky colors.
+  const ridge=document.createElement('canvas');
+  ridge.width=1536;ridge.height=256;
+  {
+    const a=ridge.getContext('2d'),g=a.createLinearGradient(0,0,0,64);
+    a.drawImage(art.sky,0,608,art.sky.width,512,0,0,1536,256);
+    g.addColorStop(0,'#0000');g.addColorStop(1,'#000');
+    a.globalCompositeOperation='destination-in';a.fillStyle=g;a.fillRect(0,0,1536,256)
+  }
+  // A small seamless layer of sunlit wisps with darker undersides. Texture
+  // generation is seeded and independent of the local vegetation stream.
+  const clouds=document.createElement('canvas');
+  clouds.width=1024;clouds.height=256;
+  {
+    const a=clouds.getContext('2d'),r=randomStream(3017);
+    for(let i=0;i<92;i++){
+      const x=r()*1024,y=22+r()*215,u=34+77*r(),v=12+23*r();
+      for(const shift of [-1024,0,1024])for(let k=0;k<2;k++){
+        a.save();a.translate(shift+x,y-k*v*.6);a.scale(u,v);
+        const g=a.createRadialGradient(0,0,0,0,0,1);
+        g.addColorStop(0,k?'#fffdf5b8':'#44526570');
+        g.addColorStop(1,k?'#fffdf500':'#44526500');
+        a.fillStyle=g;a.fillRect(-1,-1,2,2);a.restore()
+      }
+    }
+  }
+  function sky(heading){
+    // Composite in reverse painter order behind the terrain.
+    const {alt,angle,day,low,cloud,fog,clock,wind,windDir,zenith}=weather;
+    c.save();c.globalCompositeOperation='destination-over';
+    const spanW=max(W*1.6,2.72*H),spanH=spanW*art.sky.height/art.sky.width;
+    c.globalAlpha=day*(1-.67*cloud)*(1-fog)*.82;
+    // Use only the ridge strip of the illustration, excluding the fixed sun.
+    c.drawImage(ridge,W*.5-spanW*(.5+.065*sin(heading)),viewY-.143*spanH,spanW,.457*spanH);
+    const cw=max(1.5*W,2*H),x=fract(heading/PI-clock*wind*sin(windDir)*.00013)*cw;
+    c.globalAlpha=(.12+cloud*.45)*(.025+.975*day)*(1-.86*fog);
+    for(let j=-1;j<2;j++)c.drawImage(clouds,j*cw-x,viewY-H*.7,cw,H*.68);
+    if(cos(angle)>.1&&alt>-.09&&alt<1.41){
+      const sx=viewX+F*Math.tan(angle),sy=viewY-F*Math.tan(alt)/cos(angle),r=F*(.31+.42*low);
+      if(sx+r>0&&sx-r<W&&sy+r>0){
+        c.globalAlpha=(1-cloud)*(1-fog)*clamp((alt+.09)/.1,0,1);
+        const g=c.createRadialGradient(sx,sy,0,sx,sy,r);
+        g.addColorStop(0,'#fffef0');g.addColorStop(.026,'#fff8cf');g.addColorStop(.06,'#ffddaaba');
+        g.addColorStop(.4,low>.5?'#ffad6359':'#fffade48');g.addColorStop(1,'#ffd29900');
+        rect(g,sx-r,sy-r,2*r,2*r)
+      }
+    }
+    if(day<.65&&cloud<.8){
+      const stars=randomStream(851);
+      c.globalAlpha=(.65-day)*(1-cloud);
+      for(let i=0;i<110;i++){
+        const x=fract(stars()-heading/(2*PI))*W*1.5-W*.25;
+        rect('#dfecff',x,viewY-(.09+stars()*.62)*H,1+stars()*.7,1)
+      }
+    }
+    c.globalAlpha=1;
+    const grad=c.createLinearGradient(0,viewY-H*.62,0,viewY);
+    grad.addColorStop(0,rgb(zenith));grad.addColorStop(1,air);
+    rect(grad,-W*.26,-H*.35,W*1.52,H*1.7);c.restore()
+  }
+  function illuminate(d){
+    const {beam,day,cloud,tint}=weather;
+    // Darken wetted soil and plants together, avoiding overlapping
+    // semi-transparent coats at the boundaries of the projected rows.
+    const strength=clamp((1-day)*.83+cloud*.16+.19*weather.wet*day,0,.87);
+    c.save();c.globalCompositeOperation='source-atop';
+    if(beam>.001){
+      // Aim down the next eight metres of the same projected trail, with
+      // broad peripheral spill and a stronger, shorter elliptical hot spot.
+      const a=project(world(floor(d)+8)),b=project(world(floor(d)+9)),u=fract(d);
+      const x=.32*W+.36*(a.x+(b.x-a.x)*u),y=a.y+(b.y-a.y)*u;
+      c.translate(x,y);c.scale(1,.62);
+      const r=F*.72,g=c.createRadialGradient(0,0,0,0,0,r);
+      for(const [at,fall] of [[0,0],[.16,.05],[.42,.48],[.72,.84],[1,1]]){
+        const k=strength*(1-beam*(1-fall)*(1-.17*weather.wet));
+        g.addColorStop(at,'rgba(7,18,37,'+k+')')
+      }
+      rect(g,-W*2,-H*4,W*4,H*8)
+    }else if(strength>.002){
+      c.globalAlpha=strength;rect('#112139',-W*.26,-H*.35,W*1.52,H*1.7)
+    }
+    c.restore();
+    const warm=tint[0]-tint[2];
+    if(abs(warm)>.025){
+      c.save();c.globalCompositeOperation='source-atop';c.globalAlpha=min(.21,abs(warm)*.47)*day;
+      rect(warm>0?'#fb933f':'#72aff0',-W*.26,-H*.35,W*1.52,H*1.7);c.restore()
+    }
+  }
+  function rain(){
+    if(!weather.rain)return;
+    const {rain,clock,cross,mps,reducedMotion,speed}=weather;
+    const r=randomStream(402),count=min(360,ceil(W*H/4200)+90);
+    const slant=clamp(cross*.088,-.78,.78);
+    c.save();c.strokeStyle='#deefff';
+    // Batch the two depth bands. High playback rates reduce the strobing of
+    // nearby streaks. The same elapsed time always yields identical drops.
+    for(let j=0;j<2;j++){
+      c.lineWidth=max(.72,H*(.0008+j*.00065));
+      c.globalAlpha=rain*(.28+j*.18)*(reducedMotion?.38:1/Math.sqrt(max(1,speed*.45)));
+      c.beginPath();
+      for(let i=0;i<count/(j?3:1);i++){
+        const v=.46+r()*.56+j*.77;
+        // Turning changes wind relative to the rider. Apply drift only
+        // over the lifetime of this drop, even hours into the ride.
+        const phase=fract(r()+clock*v),y=(phase*1.3-.15)*H;
+        const x=(fract(r()+phase*slant*H/W)*1.3-.15)*W;
+        const h=H*.017*v;
+        c.moveTo(x,y);c.lineTo(x+h*(slant+(x-W*.5)/F*min(1,mps*.064)),y+h)
+      }
+      c.stroke()
+    }
+    c.restore()
+  }
   function draw(d){
     distance=d;layout.curve(d);
+    const heading=layout.heading(d);
+    weather=window.LoopAtmosphere.frame(opts,sun,heading,biome(d)==='tunnel');
+    air=rgb(weather.air);
+    c.clearRect(0,0,W,H);
     const dir=(centre(d+8)-centre(d-3)+layout.offset(d+8))/11;
     const pitch=.87*(level(d+10)-level(d-3))/13-(ratio<.78?.12:.087);
     const roll=layout.steer(d);
@@ -242,24 +421,36 @@ function canvasRide(canvas,art,{centre,level,width,biome}) {
     eyeX=centre(d)+bump*(.043*sin(1.39*d)+.038*cos(.56*d));eyeY=level(d)+1.53+bump*(.017*sin(.991*d)+.01*sin(2.02*d));
     viewX=W*.5-dir*F;viewY=H*.5+pitch*F;
     c.save();c.translate(W/2,H/2);c.rotate(-roll-.003*sin(d*.97));c.translate(-W/2,-H/2);
-    rect('#5aa8c4',-W*.26,-H*.35,W*1.52,H*1.7);
-    const skyW=max(W*1.58,2.72*H),skyH=skyW*art.sky.height/art.sky.width;
-    c.drawImage(art.sky,W*.5-skyW*(.5+dir*.12+.055*sin(layout.heading(d))),viewY-skyH*.702,skyW,skyH);
     const start=floor(d),end=start+118;
-    if(rows.size>145)for(const t of rows.keys())if(t<start||t>end+1)rows.delete(t);
-    let B=project(world(end+1));
-    rect('#d2b784',-W*.2,B.y,W*1.4,H);
+    if(rows.size>155)for(const t of rows.keys())if(t<start-26||t>end+1)rows.delete(t);
+    shadows(start);
+    let B=project(world(end+1)),rider;
+    if(ghost&&ghost.sceneD>d&&ghost.sceneD<=end){
+      const t=floor(ghost.sceneD);
+      // Locate the torso and both wheel positions at the measured distance.
+      // Paint only once the nearer wheel has ground underneath it. Stations
+      // foreshorten slightly on bends, the same as the rest of the trail.
+      rider={at:floor(ghost.sceneD-.67),A:project(world(t)),B:project(world(t+1)),u:ghost.sceneD-t}
+    }
+    rect(air,-W*.2,B.y,W*1.4,H);
     for(let t=end;t>=start;t--){
       const row=world(t),A=project(row);
       if(t>=15591&&t<15621&&t+1>d)tube(A,B,t);
       stripe(A,B,row);
       if(t>d+.39&&(t<15591||t>=15621)){
-        c.globalAlpha=clamp(1-zFog(A.z),0,1);details(A,B,row);c.globalAlpha=1
+        const visibility=1-zFog(A.z);
+        if(visibility>.005){c.globalAlpha=visibility;details(A,B,row);c.globalAlpha=1}
+      }
+      if(rider&&rider.at===t){
+        const z=rider.A.z+(rider.B.z-rider.A.z)*rider.u;
+        c.save();c.globalAlpha=1-zFog(z);
+        window.LoopGhost.draw2D(c,ghost,rider.A,rider.B,rider.u,weather.reducedMotion);
+        c.restore()
       }
       B=A;
     }
-    c.restore();return roll;
+    illuminate(d);sky(heading);rain();c.restore();return roll;
   }
-  const zFog=z=>min(1,.000071*z*z);
-  resize();return {draw:d=>draw(window.course.toScene(d)),resize}
+  resize();return {draw:d=>draw(window.course.toScene(d)),resize,
+    setLight(v){sun=v},setConditions(v){opts=v||{}},setGhost(v){ghost=v}}
 }
