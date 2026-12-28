@@ -210,3 +210,74 @@ test('a library backup restores saved samples and setups exactly once across acc
  assert.deepEqual(saved.points,points);assert.deepEqual(saved.setup,ride.setup)
  assert.deepEqual(kits[0].setup,preset.setup);assert.equal(saved.version,1);assert.equal(kits[0].version,1)
 })
+
+test('GPS upgrade fills missing preset fields and protects snapshots, including zero values',async()=>{
+ const incoming={bike:'Gravel',frontPsi:30,rearPsi:33,tires:'42 mm'};
+ for(const [status,old,expected] of [
+   ['applied',{},incoming],
+   ['partial',{frontPsi:0,custom:[{name:'Fuel',value:'Banana'}]},{...incoming,frontPsi:0}],
+   ['skipped',{bike:'Road',frontPsi:88},{bike:'Road',frontPsi:88}]
+ ]){
+   const user=await actor('preset-'+status);
+   const add=async item=>(await user('/api/rides','POST',{items:[item]})).value.result[0];
+   const saved={...old,notes:'Wet',weather:'Rain',wind:0};
+   const {id}=await add({...record,setup:saved});
+   const result=await add({...gps,preset:true,setup:{...incoming,notes:'Ignore me',weather:'Sunny',effort:10}});
+   assert.deepEqual(result,{id,status:'upgraded',equipment:status});
+   const actual=(await user('/api/rides/'+id)).value;
+   assert.equal(actual.pointCount,3);
+   assert.deepEqual(actual.setup,{...saved,...expected});
+ }
+});
+
+test('one normalized name per owner for new, concurrent, renamed and legacy setups',async()=>{
+ const user=await actor('names'),other=await actor('names-other');
+ const create=(name,write=user)=>write('/api/bikes','POST',{name,setup:{frontPsi:24}});
+ const responses=await Promise.all([create('Race  CAFÉ'),create(' race cafe\u0301 ')]);
+ assert.deepEqual(responses.map(r=>r.status).sort(),[201,409]);
+ assert.equal((await create('RACE café',other)).status,201);
+ const kit=(await create('Bike B')).value;
+ const rename=name=>user('/api/bikes/'+kit.id,'PATCH',{name,version:1,setup:{frontPsi:18}});
+ assert.equal((await rename('Race Café')).status,409);
+ assert.equal((await user('/api/bikes/'+kit.id)).value.name,'Bike B');
+ assert.equal((await rename('bike b')).status,200);
+ db.prepare('INSERT INTO bikes(owner,id,name,setup) VALUES (?,?,?,?)').run('names','legacy','Winter   bike','{}');
+ assert.equal((await create('Winter bike')).status,409);
+ assert.equal((await user('/api/bikes','POST',{name:'Winter Bike',restore:true,setup:{}})).value.status,'duplicate');
+});
+
+test('an incomplete recording survives backups and a later CSV clock without becoming a course',async()=>{
+ const {normalizeRide,readBackup}=await import('../assets/lab/transfer.js');
+ const {isCourse}=await import('../assets/lab/journal.js');
+ const user=await actor('recorded-activity');
+ const add=async item=>(await user('/api/rides','POST',{items:[item]})).value.result[0];
+ const data={...record,source:'TCX',recorded:true,elapsed:null,moving:null,cadence:85,
+   points:[[34,-118,20,null,0],[34.01,-118,20,null,1000],[34,-118,20,null,2000]],setup:{notes:'Lunch'}};
+ const {id}=await add(data),url='/api/rides/'+id;
+ const before=(await user(url)).value;
+ assert.equal(before.recorded,true);assert(!isCourse(before));assert.equal(before.timed,0);
+ const portable=normalizeRide(before);
+ const parsed=readBackup(JSON.stringify({format:'fullerton-loop-library',version:1,rides:[portable],presets:[]}));
+ assert.equal(parsed.rides[0].recorded,true);
+ assert.equal((await add({...record,setup:{bike:'Blue'}})).status,'upgraded');
+ const after=(await user(url)).value;
+ assert.equal(after.elapsed,record.elapsed);assert.equal(after.cadence,85);assert.equal(after.setup.notes,'Lunch');
+ assert.equal(after.setup.bike,'Blue');assert.deepEqual(after.points,before.points);assert(!after.recorded);
+});
+
+test('preview and GPX export split a discontinuous course and leave stops intact',async()=>{
+ const {trackGPX}=await import('../assets/lab/transfer.js');
+ const user=await actor('segments');
+ const item={source:'GPX',title:'Two flats',sport:'Ride',distance:222,
+  points:[[33,-117,100,null,0],[33.001,-117,100,null,111],[33.001,-117,100,null,111],[33.15,-117,200,null,111],[33.151,-117,200,null,222]]};
+ const {id}=(await user('/api/rides','POST',{items:[item]})).value.result[0];
+ const result=(await user('/api/rides/'+id)).value;
+ assert.deepEqual(result.preview.map(p=>p.length),[2,2,2,3,2]);assert.equal(result.preview[3][2],1);
+ assert.equal(trackGPX(result).match(/<trkseg>/g).length,2);
+ // Before move markers the same course had a coordinate-only preview.
+ const legacy=JSON.stringify(result.preview.map(p=>p.slice(0,2)));
+ const {createHash}=await import('node:crypto');
+ const fingerprint=createHash('sha256').update(JSON.stringify([222,legacy,null,null])).digest('hex');
+ db.prepare('UPDATE rides SET preview=?,fingerprint=? WHERE id=?').run(legacy,fingerprint,id);
+ assert.deepEqual((await user('/api/rides','POST',{items:[item]})).value.result,[{id,status:'duplicate'}]);
+});

@@ -1,5 +1,5 @@
 // A track can have a summary clock without individual timestamps.
-export const isCourse = ride => ride.pointCount > 0 && !(ride.elapsed > 0);
+export const isCourse = ride => ride.pointCount > 0 && !ride.recorded && !(ride.elapsed > 0);
 const monthLabel = new Intl.DateTimeFormat('en-US',{month:'long',year:'numeric'});
 const dayLabel = new Intl.DateTimeFormat('en-US',{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
 const normalize = text => text.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'');
@@ -58,7 +58,7 @@ export function mountJournal(main,{rides,hero,stats,mini,esc,mi,clock,ascent,val
     return;
   }
 
-  const options = list => [...new Set(list.filter(Boolean))].map(s => '<option>'+esc(s)+'</option>').join('');
+  const options = list => [...new Set(list.filter(Boolean))].map(s => '<option value="'+esc(s)+'">'+esc(s)+'</option>').join('');
   const bikes = options(items.map(i => i.bike).sort());
   const filters = '<div class="journalFind"><input id="search" type="search" autocomplete="off" placeholder="Search journal" aria-label="Search names, gear or notes">'+
     '<details><summary>Filters <span id="active"></span></summary><div class="journalFilters">'+

@@ -1,11 +1,11 @@
-import {importFiles} from './import.js';
+import {importFiles,plannedTrack} from './import.js';
 
 // The review retains scalar summaries only. Re-read the same immutable File
 // objects after confirmation, retaining at most one outgoing batch of points.
 const PAGE=24, MAX_BYTES=1_390_000;
 const encoder=new TextEncoder();
 const count=(n,s)=>n.toLocaleString()+' '+s+(n===1?'':'s');
-const key=r=>JSON.stringify([r.providerId,r.source,r.start,r.distance,r.elapsed,r.title,r.points?.length,r.bike,r.unclassified]);
+const key=r=>JSON.stringify([r.providerId,r.source,r.start,r.distance,r.elapsed,r.title,r.points?.length,r.bike,r.unclassified,r.recorded]);
 const totalsLabel=(n,c)=>c?(n>c?count(n-c,'ride')+' + ':'')+count(c,'course'):count(n,'ride');
 const shortDate=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',year:'numeric'});
 function details(r,course=false) {
@@ -17,13 +17,14 @@ function details(r,course=false) {
     parts.push(mins>=60?Math.floor(mins/60)+'h '+mins%60+'m':mins+'m '+secs+'s');
   }
   if(!r.points)parts.push('Summary only');
-  else parts.push('GPS');
+  else if(r.recorded)parts.push('Recorded ride · GPS without elapsed time');
+  else parts.push(r.points[0][3]==null?'GPS without point times':'GPS');
   if([r.hr,r.power,r.cadence,r.temp].some(x=>x!=null))parts.push('Sensors');
   if(r.bike)parts.push(r.bike);
   return parts.join(' · ');
 }
 // A GPX track does not say whether the clock came from a ride or a planner.
-// Save geometry alone for untimed tracks and tracks marked as courses.
+// Only a planned track or an explicit conversion discards ride metadata.
 function asCourse({title,sport,source,distance,gain,points}){
   const track={title,sport,source,distance,points:points.map(([lat,lon,e,,d])=>[lat,lon,e,null,d,null,null,null])};
   if(gain!=null)track.gain=gain;
@@ -162,7 +163,7 @@ export function mountImport(root,{saveBatch,done,files,presets=[]}){
         if(!active(ctrl))return;
         if(item.ride){
           const r=item.ride;
-          const course=!!r.points&&!r.elapsed,canConvert=!!r.points&&r.source==='GPX'&&!course;
+          const course=plannedTrack(r),canConvert=!!r.points&&r.source==='GPX'&&!course;
           rows.push({title:r.title,detail:details(r),signature:key(r),unknown:!!r.unclassified,selected:!r.unclassified,
             course,canConvert,courseDetail:course||canConvert?details(r,true):'',hasBike:!!(r.bike||r.setup?.bike)});
         }else{
@@ -227,7 +228,8 @@ export function mountImport(root,{saveBatch,done,files,presets=[]}){
       courseNote.hidden=!courses;
       setupBox.hidden=!garage.length||!pending.some(r=>!r.course&&!r.hasBike);
       const preset=garage[setupIndex];
-      setupNote.textContent=preset?'For '+count(eligible,'selected ride')+' without a bike · '+equipmentSummary(preset.setup):
+      setupNote.textContent=preset?'For '+count(eligible,'selected ride')+' without a bike · '+equipmentSummary(preset.setup)+
+        '. GPS updates keep any saved bike and equipment edits. Only missing settings can be added.':
         'Apply one setup to selected rides without a bike. Courses and existing bike details stay unchanged.';
       selected.textContent=n.toLocaleString()+' of '+pending.length.toLocaleString()+' selected';
       selectCycling.disabled=allKnown;clear.disabled=!n;consent.input.disabled=!n;
@@ -321,6 +323,7 @@ export function mountImport(root,{saveBatch,done,files,presets=[]}){
           row.saved=true;row.selected=false;
           totals[res.status]++;
           if(res.status==='added'||res.status==='upgraded'){lastId=res.id;lastCourse=row.course}
+          if(res.status==='upgraded')row.equipment=res.equipment;
         }
       });
       finished+=batch.length;batch=[];owners=[];size=2;paint();
@@ -336,7 +339,10 @@ export function mountImport(root,{saveBatch,done,files,presets=[]}){
         const ride=row.course?asCourse(item.ride):item.ride;
         if(row.unknown)delete ride.unclassified; // explicitly confirmed as cycling
         const preset=garage[setupIndex];
-        if(preset&&!row.course&&!row.hasBike)ride.setup={...preset.setup,...ride.setup};
+        if(preset&&!row.course&&!row.hasBike){
+          ride.setup={...preset.setup,...ride.setup};
+          ride.preset=true;
+        }
         const bytes=encoder.encode(JSON.stringify(ride)).length;
         if(bytes+2>MAX_BYTES){
           row.error='This ride is too large to save. Try a smaller export.';finished++;paint();continue;
@@ -361,11 +367,26 @@ export function mountImport(root,{saveBatch,done,files,presets=[]}){
       const stat=el('p','');stat.append(el('strong','',n.toLocaleString()),el('span','',name));summary.append(stat);
     }
     const retry=button('Review remaining','secondary',()=>{page=0;review()});
+    const protectedRides=rows.filter(r=>r.equipment==='partial'||r.equipment==='skipped');
+    let equipmentNote;
+    if(protectedRides.length){
+      const partial=protectedRides.filter(r=>r.equipment==='partial').length;
+      const kept=protectedRides.length-partial;
+      equipmentNote=el('div','im-setup');
+      equipmentNote.append(note([kept&&'Garage setup skipped for '+count(kept,'ride'),
+        partial&&'Garage setup partly applied to '+count(partial,'ride')].filter(Boolean).join('. ')+
+        '. Your ride updates were saved. Existing bike and equipment settings were kept.'));
+      const list=el('details','im-help');
+      list.append(el('summary','','Affected rides'));
+      for(const row of protectedRides.slice(0,60))list.append(note(row.title+' · '+(row.equipment==='partial'?'Partly applied':'Setup skipped')));
+      if(protectedRides.length>60)list.append(note('Showing the first 60 rides.'));
+      equipmentNote.append(list);
+    }
     const actions=line(button(one?(lastCourse?'View course':'View ride'):'My rides','primary',()=>done(one?lastId:null)));
     if(remaining.length)actions.append(retry);
     else actions.append(button('Import more','secondary',picker));
     const reason=stopping?'Saving stopped':remaining.length?'Some rides need attention':'Import complete';
-    show(heading(reason),summary,networkError?note('Some saves could not be confirmed. Review the remaining rides and try again.'):null,
+    show(heading(reason),summary,equipmentNote,networkError?note('Some saves could not be confirmed. Review the remaining rides and try again.'):null,
       remaining.length?note(count(remaining.length,'item')+' still selected for review.'):null,issuesBox(errors.length,errors.slice(0,60)),
       issuesBox(invalid+skipped,issues),actions);
   }

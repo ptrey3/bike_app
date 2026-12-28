@@ -166,24 +166,26 @@ export async function mountRequests(main, tools) {
   function render() {
     if (!data.admin) reviewing = false;
     const entries = reviewing ? data.queue : data.items;
+    const paused = !data.enabled;
     const limit = data.items.length >= 20;
-    const newButton = '<button type="button" class="primary" data-request-course'+(limit ? ' disabled' : '')+'>' +
+    const newButton = paused ? '' : '<button type="button" class="primary" data-request-course'+(limit ? ' disabled' : '')+'>' +
       '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M12 4v16"/></svg>Request a course</button>';
     const switcher = data.admin ? '<div class="rq-switch" role="group" aria-label="Request lists">' +
       '<button aria-pressed="'+!reviewing+'">My requests</button>' +
       '<button aria-pressed="'+reviewing+'">Review queue <span>'+data.queue.length+'</span></button></div>' : '';
-    const empty = reviewing ? '<div class="rq-empty"><h3>Review queue is empty</h3><p>New course suggestions will appear here.</p></div>' :
+    const pausedText = '<p class="rq-help" role="status">New requests are paused. A course reviewer hasn’t been set up. You can still withdraw earlier requests.</p>';
+    const empty = paused ? '<div class="rq-empty">'+pausedText+trail+'</div>' : reviewing ? '<div class="rq-empty"><h3>Review queue is empty</h3><p>New course suggestions will appear here.</p></div>' :
       '<div class="rq-empty"><div><h2>Where should we ride next?</h2>' +
-      '<p>Suggest a public trail for a virtual ride. Only you and the course reviewer, can see your request.</p>'+newButton+'</div>'+trail+'</div>';
+      '<p>Suggest a public trail for a virtual ride. Only you and the course reviewer can see your request.</p>'+newButton+'</div>'+trail+'</div>';
     const hint = reviewing ? 'Update a course’s status to let the rider know where it stands.' :
-      'Only you and the course reviewer, can see these requests. Withdraw one to remove it from both lists.';
+      'Only you and the course reviewer can see these requests. Withdraw one to remove it from both lists.';
     main.innerHTML = '<section class="courseRequests"><div class="sectionTitle"><h1>Course requests</h1>'+
       (!reviewing && entries.length ? newButton : '')+'</div>'+switcher+
-      (!reviewing && limit ? '<p class="rq-limit">You have 20 requests. Withdraw one to suggest another course.</p>' : '')+
-      (entries.length ? '<p class="rq-help">'+hint+'</p><ul>'+entries.map(item => row(item, reviewing)).join('')+'</ul>' : empty)+'</section>';
+      (!paused && !reviewing && limit ? '<p class="rq-limit">You have 20 requests. Withdraw one to suggest another course.</p>' : '')+
+      (entries.length ? (paused ? pausedText : '<p class="rq-help">'+hint+'</p>')+'<ul>'+entries.map(item => row(item, reviewing)).join('')+'</ul>' : empty)+'</section>';
 
     const add = main.querySelector('[data-request-course]');
-    if (add) add.onclick = () => openCourseRequest({api, open:tools.open, close:tools.close, notify:tools.notify, onSent:() => {
+    if (add && !paused && !limit) add.onclick = () => openCourseRequest({api, open:tools.open, close:tools.close, notify:tools.notify, onSent:() => {
       reviewing = false;
       return reload();
     }});

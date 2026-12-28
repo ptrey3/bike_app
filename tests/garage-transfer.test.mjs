@@ -114,11 +114,31 @@ test('A rides-only backup clears the previous selection and cannot write',async 
   assert.deepEqual(writes,[])
 });
 
-test('Existing setup names are skipped without writes',async t=>{
+test('Existing names block writes until explicitly renamed or unchecked',async t=>{
   const {upload,ui,writes}=garage(t,[red]);
-  await upload(backup([{...red,name:'RED'}]));
+  const [entry,rename]=await upload(backup([{...red,name:'RED'}]));
   check(ui.consent,true);
   await ui.restore.onclick();
   assert.deepEqual(writes,[]);
-  assert.equal(ui.results.textContent,'0 setups added · 1 setup name in use')
+  assert.equal(ui.restore.disabled,true);
+  assert.equal(ui.conflict.hidden,false);
+  check(entry,false);assert.equal(ui.conflict.hidden,true);
+  check(entry,true);rename.value='Red · fall';rename.oninput();
+  assert.equal(ui.consent.checked,false);
+  check(ui.consent,true);await ui.restore.onclick();
+  assert.deepEqual(writes,[['bikes','POST',{name:'Red · fall',setup:red.setup,restore:true}]])
+});
+
+test('legacy duplicate names can be reviewed and both bikes restored with different pressures',async t=>{
+  const {upload,ui,writes}=garage(t);
+  const rows=[{name:'Race kit',setup:{frontPsi:18}},{name:'RACE   KIT',setup:{frontPsi:24}}];
+  const fields=await upload(backup(rows));
+  const [first,second]=fields.filter(e=>e.type==='text');
+  assert.equal(second['aria-invalid'],'true');
+  check(ui.consent,true);assert(ui.restore.disabled);
+  first.value='';first.oninput();assert.equal(first['aria-invalid'],'true');
+  first.value='Race 18';first.oninput();second.value='Race 24';second.oninput();
+  assert.equal(ui.conflict.hidden,true);assert.equal(ui.consent.checked,false);
+  check(ui.consent,true);await ui.restore.onclick();
+  assert.deepEqual(writes.map(([, ,p])=>[p.name,p.setup.frontPsi]),[['Race 18',18],['Race 24',24]]);
 });

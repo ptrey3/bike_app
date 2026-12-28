@@ -1,3 +1,6 @@
+import {garageKey as canonical} from './garage-name.js';
+import {isTrackGap} from './track-gaps.js';
+
 // Original, dependency-free export and restore for normalized library records.
 // Backup v1 uses metres, kilograms, Celsius, psi, mph winds and minutes stopped.
 // Each point is [lat, lon, metres ASL, elapsed seconds, metres, bpm, W, rpm].
@@ -8,7 +11,7 @@ const setupNums={bikeKg:[0,250],weightKg:[1,600],kitKg:[0,200],frontPsi:[0,400],
   wind:[0,400],stops:[0,500000],effort:[1,10],temp:[-95,90],crr:[0,.5],watts:[0,5000],
   frontTravel:[0,400],rearTravel:[0,400]};
 const kitFields=[...setupText,...Object.keys(setupNums),'custom'];
-const rideFields=['title','sport','source','start','distance','elapsed','moving','gain','hr','power','cadence','temp','setup','points'];
+const rideFields=['title','sport','source','start','distance','elapsed','moving','gain','hr','power','cadence','temp','setup','points','recorded'];
 const encoder=new TextEncoder();
 const bytes=s=>encoder.encode(s).length;
 const strSize=obj=>bytes(JSON.stringify(obj));
@@ -75,12 +78,14 @@ export function normalizeRide(r,strict=false){
   check(!timed||(elapsed>0&&t>trace[0][3]),'Invalid track timing.');
   check(!trace.length||(Math.abs(distance-d)<1&&trace[0][4]<1),'Check track distances.');
   check(start||trace.length||r.source==='CSV','Missing ride date.');
+  check(r.recorded==null||r.recorded===false||
+    (r.recorded===true&&points.length&&!elapsed&&['TCX','FIT'].includes(r.source)),'Check the recording type.');
   const kit=setup(r.setup,strict);
   if(r.source==='Manual'){
     check(elapsed>0&&(kit.stops??0)*60<=elapsed,'Check elapsed and stopped time.');
     check(kit.stops==null?moving==null:moving!=null&&Math.abs(moving-(elapsed-kit.stops*60))<.001,'Check manual moving time.');
   }
-  return {title,sport:'Ride',source:r.source,start,distance,elapsed,moving,gain:number(r.gain,0,1e6),
+  return {title,sport:'Ride',source:r.source,...(r.recorded?{recorded:true}:{}),start,distance,elapsed,moving,gain:number(r.gain,0,1e6),
     hr:number(r.hr,15,255),power:number(r.power,0,5000),cadence:number(r.cadence,0,300),
     temp:number(r.temp,-80,80),setup:kit,points:trace}
 }
@@ -155,7 +160,6 @@ export function* batches(rides){
 }
 // Restore calls insert-only endpoints. Ride matching stays on the server so
 // it uses exactly the same criteria as import, even on another device.
-const canonical=s=>s.trim().normalize('NFC').toLowerCase();
 export async function restore(data,{api,saveBatch,presets=[],active=()=>true,progress=()=>{}}){
   const names=new Set(presets.map(p=>canonical(p.name)));
   const result={rides:0,presets:0,duplicates:0,conflicts:0,skipped:0,unknown:0,
@@ -224,7 +228,10 @@ export function statsCSV(rides,presets=[],garageOnly=false){
     const prefix=garageOnly?[title]:[type,title,...stats.map(k=>r[k])];
     rows.push([...prefix,...kit.map(k=>setupData[k]),...custom.flatMap(p=>[p.name,p.value])])
   }
-  if(!garageOnly)for(const r of rides)row('Ride',r.title,{...r,sport:'Ride'},r.setup);
+  if(!garageOnly)for(const r of rides){
+    const type=(r.pointCount??r.points?.length)>0&&!r.elapsed&&!r.recorded?'Course':'Ride';
+    row(type,r.title,{...r,sport:type},r.setup);
+  }
   for(const p of presets)row('Setup',p.name,{},p.setup);
   for(let i=1;i<=n;i++)header.push('field_'+i,'value_'+i);
   const line=row=>header.map((_,i)=>cell(row[i])).join(',');
@@ -243,7 +250,9 @@ export function trackGPX(ride){
   const rows=['<?xml version="1.0" encoding="UTF-8"?>',
     '<gpx version="1.1" creator="Fullerton Loop" xmlns="http://www.topografix.com/GPX/1/1" xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v1" xmlns:ride="urn:fullerton-loop:trackpoint:1">',
     '<trk><name>'+escapeXML(r.title)+'</name><type>Ride</type><trkseg>'];
-  for(const [lat,lon,e,t,,hr,w,cad] of r.points){
+  for(const [i,point] of r.points.entries()){
+    if(i&&isTrackGap(r.points[i-1],point))rows.push('</trkseg><trkseg>');
+    const [lat,lon,e,t,,hr,w,cad]=point;
     let line='<trkpt lat="'+decimal(lat)+'" lon="'+decimal(lon===180?-180:lon)+'">';
     if(e!=null)line+='<ele>'+decimal(e)+'</ele>';
     if(epoch!=null&&t!=null)line+='<time>'+new Date(epoch+Math.round(1000*t)).toISOString()+'</time>';
@@ -298,7 +307,8 @@ export function mountTransfer(root,{rides=[],presets=[],loadRide,api,saveBatch,s
       <div class="tx-review" data-review hidden>
         <div data-name></div>
         <div class="tx-records" data-records></div>
-        <div class="tx-note">${garageOnly?'Setups with a name already in your Garage will be skipped. Existing setups stay unchanged.':'Restore adds records to your current library. Matching rides and setup names are skipped, even if their details differ. Existing records stay unchanged.'}</div>
+        <div class="tx-note">Existing records stay unchanged.${garageOnly?'':' Matching rides are skipped.'}</div>
+        <div class="tx-warning" data-conflict role="status" hidden>Choose a different name for each highlighted setup or uncheck it to skip.</div>
         <label class="tx-check"><input type="checkbox" data-consent>${garageOnly?'Add the selected setups to my Garage':'Save these records to my library'}</label>
         <button type="button" class="primary" data-restore disabled>${garageOnly?'Restore selected setups':'Restore selected records'}</button>
       </div>
@@ -317,7 +327,7 @@ export function mountTransfer(root,{rides=[],presets=[],loadRide,api,saveBatch,s
   const view=id=>box.querySelector('[data-view="'+id+'"]');
   const which=get('which'),upload=get('input'),consent=get('consent'),submit=get('restore');
   const tabs=[...box.querySelectorAll('[data-tab]')];
-  let setupChecks=[];
+  let setupChecks=[],renames=[];
   let live=true,busy=false,stop=false,backup=null,iterator=null,fileUrl=null,part=0,finished=false;
   const active=()=>live&&!stop;
   const say=(msg,error=false)=>{
@@ -347,7 +357,9 @@ export function mountTransfer(root,{rides=[],presets=[],loadRide,api,saveBatch,s
     for(const b of tabs)b.disabled=busy||finished;
     get('pick').disabled=busy;consent.disabled=busy;
     for(const c of get('records').querySelectorAll('input'))c.disabled=busy;
-    submit.disabled=busy||!consent.checked||!get('records').querySelector('input:checked');
+    const conflicts=checkNames();
+    get('conflict').hidden=!conflicts;
+    submit.disabled=busy||conflicts||!consent.checked||!get('records').querySelector('input:checked');
     get('stop').hidden=!busy;get('stop').disabled=stop
   }
   function release(){
@@ -355,7 +367,7 @@ export function mountTransfer(root,{rides=[],presets=[],loadRide,api,saveBatch,s
     fileUrl=null;get('file').removeAttribute('href');get('ready').hidden=true
   }
   function clear(){
-    release();iterator?.return();iterator=null;backup=null;part=0;setupChecks=[];
+    release();iterator?.return();iterator=null;backup=null;part=0;setupChecks=[];renames=[];
     get('review').hidden=true;get('records').replaceChildren();consent.checked=false;upload.value='';say('')
   }
   function mode(key){
@@ -413,7 +425,7 @@ export function mountTransfer(root,{rides=[],presets=[],loadRide,api,saveBatch,s
   for(const b of box.querySelectorAll('[data-export]'))b.onclick=()=>request(b.dataset.export);
   get('next').onclick=()=>request('json',true);
   get('pick').onclick=()=>{upload.value='';upload.click()};
-  function choice(name,summary,detail){
+  function choice(name,summary,detail,onBuild){
     const wrap=document.createElement('div'),label=document.createElement('label'),input=document.createElement('input');
     label.className='tx-check';input.type='checkbox';input.name=name;input.checked=true;
     input.onchange=()=>{consent.checked=false;update()};
@@ -423,6 +435,7 @@ export function mountTransfer(root,{rides=[],presets=[],loadRide,api,saveBatch,s
       const preview=document.createElement('small');
       preview.textContent=detail;wrap.append(preview)
     }
+    onBuild?.(wrap);
     get('records').append(wrap);
     return input
   }
@@ -430,10 +443,47 @@ export function mountTransfer(root,{rides=[],presets=[],loadRide,api,saveBatch,s
     if(!rows.length)return;
     choice(name,summary,rows.slice(0,3).map(r=>r.title||r.name).join(' · ')+(rows.length>3?' …':''))
   }
+  function restoredName(i){
+    return renames[i]?renames[i].value.trim():backup.presets[i].name
+  }
+  function checkNames(){
+    if(!backup||!renames.length)return false;
+    const seen=new Set(presets.map(p=>canonical(p.name)));
+    // Reserve fixed names before editable ones, regardless of their file order.
+    setupChecks.forEach((c,i)=>{if(c.checked&&!renames[i])seen.add(canonical(restoredName(i)))});
+    let invalid=false;
+    renames.forEach((field,i)=>{
+      const key=canonical(restoredName(i)),chosen=setupChecks[i].checked;
+      const conflict=chosen&&(!key||seen.has(key));
+      field.disabled=busy||!chosen;
+      field.setAttribute('aria-invalid',String(conflict));
+      if(chosen)seen.add(key);
+      if(conflict)invalid=true;
+    });
+    return invalid
+  }
   function garageChoices(rows){
+    if(!rows.length)return;
+    const seen=new Set(presets.map(p=>canonical(p.name))),conflicts=new Set();
+    for(const p of rows){
+      const key=canonical(p.name);
+      if(seen.has(key))conflicts.add(key);
+      seen.add(key)
+    }
+    if(!garageOnly&&!conflicts.size)return group('presets',rows,count(rows.length,'garage setup'));
     const all=rows.length>1?choice('allSetups','Select all '+count(rows.length,'setup')):null;
-    setupChecks=rows.map(({name,setup})=>choice('presets',name,
-      [setup.bike!==name&&setup.bike,setup.tires].filter(Boolean).join(' · ')));
+    setupChecks=rows.map(({name,setup},i)=>{
+      const info=[setup.bike!==name&&setup.bike,setup.tires,
+        setup.frontPsi!=null&&'Front '+setup.frontPsi+' psi',setup.rearPsi!=null&&'Rear '+setup.rearPsi+' psi'].filter(Boolean);
+      return choice('presets',name,info.join(' · '),wrap=>{
+        if(!conflicts.has(canonical(name)))return;
+        const label=document.createElement('label'),field=document.createElement('input');
+        label.className='tx-rename';field.type='text';field.maxLength=120;field.value=name;
+        field.oninput=()=>{consent.checked=false;update()};
+        label.append('Setup '+(i+1)+' · Name for restore',field);wrap.append(label);
+        renames[i]=field
+      })
+    });
     if(!all)return;
     all.onchange=()=>{
       for(const c of setupChecks)c.checked=all.checked;
@@ -462,7 +512,7 @@ export function mountTransfer(root,{rides=[],presets=[],loadRide,api,saveBatch,s
     }else{
       const {rides:rs,presets:ps}=backup,n=rs.reduce((sum,r)=>sum+r.points.length,0);
       group('rides',rs,count(rs.length,'ride')+(n?' · '+count(n,'GPS sample'):''));
-      group('presets',ps,count(ps.length,'garage setup'));
+      garageChoices(ps);
     }
     get('review').hidden=false;say('Backup checked. Nothing has been saved.')
   });
@@ -470,8 +520,10 @@ export function mountTransfer(root,{rides=[],presets=[],loadRide,api,saveBatch,s
   submit.onclick=()=>{
     if(!backup||!consent.checked||submit.disabled||busy)return;
     const include=key=>get('records').querySelector('[name="'+key+'"]')?.checked?backup[key]:[];
-    const data=garageOnly?envelope([],backup.presets.filter((_,i)=>setupChecks[i].checked)):
-      envelope(include('rides'),include('presets'));
+    if(checkNames())return;
+    const selectedSetups=setupChecks.length?backup.presets.flatMap((p,i)=>
+      setupChecks[i].checked?[{...p,name:restoredName(i)}]:[]):include('presets');
+    const data=envelope(garageOnly?[]:include('rides'),selectedSetups);
     const n=data.rides.length+data.presets.length;
     if(!n)return;
     return run(async()=>{

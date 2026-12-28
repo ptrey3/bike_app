@@ -28,13 +28,13 @@ function setup(t){
   const apply=file=>db.exec(readFileSync(new URL('../drizzle/'+file,import.meta.url),'utf8'));
   apply('0000_rider_library.sql');apply('0001_rider_goals.sql');
   db.exec("INSERT INTO rider_goals VALUES ('existing',2100)");
-  apply('0002_course_requests.sql');
+  apply('0002_course_requests.sql');apply('0003_recording_and_garage.sql');
   assert.equal(db.prepare("SELECT seconds FROM rider_goals WHERE owner='existing'").get().seconds,2100);
   const DB={prepare(sql){
     const stmt=db.prepare(sql);
     return {bind(...args){return {first:()=>stmt.get(...args),all:()=>({results:stmt.all(...args)}),run:()=>({meta:stmt.run(...args)})}}}
   }};
-  const env={ACCESS_HOST:new URL(origin).host,ACCESS_TEAM:'demo',ACCESS_AUD:'a'.repeat(64),DB};
+  const env={COURSE_ADMIN_EMAIL:'manager@example.invalid',ACCESS_HOST:new URL(origin).host,ACCESS_TEAM:'demo',ACCESS_AUD:'a'.repeat(64),DB};
   const worker=createWorker(async()=>Response.json({keys:[key]}));
   async function actor(name){
     const now=Math.floor(Date.now()/1000);
@@ -68,12 +68,12 @@ test('only the configured signed Access email can review, with rider and origin 
   assert.equal(redirect.headers.get('Location'),'/requests?tab=mine');
   for(const invalid of [undefined,'',true,'manager@example.invalid,person@example.invalid','other@example.invalid']){
     env.COURSE_ADMIN_EMAIL=invalid;
-    assert.deepEqual(await manager.api(),{admin:false,items:[],queue:[]});
+    assert.deepEqual(await manager.api(),{admin:false,enabled:invalid==='other@example.invalid',items:[],queue:[]});
   }
   env.COURSE_ADMIN_EMAIL='  Manager@EXAMPLE.invalid ';
-  assert.deepEqual(await manager.api(),{admin:true,items:[],queue:[]});
-  assert.deepEqual(await person.api(path+'?admin=true&owner=manager'),{admin:false,items:[],queue:[]});
-  assert.deepEqual(await person.api('/api/me'),{email:'person@example.invalid'});
+  assert.deepEqual(await manager.api(),{admin:true,enabled:true,items:[],queue:[]});
+  assert.deepEqual(await person.api(path+'?admin=true&owner=manager'),{admin:false,enabled:true,items:[],queue:[]});
+  assert.deepEqual(await person.api('/api/me'),{email:'person@example.invalid',requestsEnabled:true});
   await person.api(path,'GET',undefined,403,{'X-Rider-View':manager.view});
   for(const headers of [{Origin:''},{Origin:'https://another.invalid'},{'Sec-Fetch-Site':'cross-site'}])
     await person.api(path,'POST',record,403,headers);
@@ -95,9 +95,9 @@ test('only the shared suggestion reaches review. A rider retains private read an
   const {title,area,note}=record;
   assert.deepEqual(item,{id:item.id,title,area,note,created:item.created,status:'submitted'});
   const single=path+'/'+item.id;
-  assert.deepEqual(await owner(),{admin:false,items:[item],queue:[]});
-  assert.deepEqual(await other(),{admin:false,items:[],queue:[]});
-  assert.deepEqual(await review(),{admin:true,items:[],queue:[item]});
+  assert.deepEqual(await owner(),{admin:false,enabled:true,items:[item],queue:[]});
+  assert.deepEqual(await other(),{admin:false,enabled:true,items:[],queue:[]});
+  assert.deepEqual(await review(),{admin:true,enabled:true,items:[],queue:[item]});
   for(const actor of [review,other]){
     await actor(single,'GET',undefined,404);
     await actor(single,'DELETE',undefined,404);
@@ -189,4 +189,21 @@ test('loopback Rider A reviews only the explicit suggestion submitted by Rider B
   assert.equal((await b()).items[0].status,'reviewing');
   await b(path+'/'+item.id,'DELETE');
   assert.deepEqual((await a()).queue,[]);
+});
+
+test('missing or malformed reviewer disables new submissions and keeps withdrawal available',async t=>{
+  const {actor,env}=setup(t),{api}=await actor('friend');
+  const item=await api(path,'POST',record,201);
+  for(const invalid of [undefined,'',false,'not-an-address','x@y.invalid,other@y.invalid','x@y.invalid;other@y.invalid']){
+    env.COURSE_ADMIN_EMAIL=invalid;
+    assert.equal((await api('/api/me')).requestsEnabled,false);
+    assert.deepEqual(await api(),{enabled:false,admin:false,items:[item],queue:[]});
+    const result=await api(path,'POST',{...record,title:'Another'},503);
+    assert.match(result.error,/paused/);
+  }
+  await api(path+'/'+item.id,'DELETE');
+  assert.deepEqual((await api()).items,[]);
+  env.COURSE_ADMIN_EMAIL='reviewer@example.invalid';
+  assert.equal((await api('/api/me')).requestsEnabled,true);
+  await api(path,'POST',record,201);
 });

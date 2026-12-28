@@ -62,19 +62,20 @@ function hav(a,b) {
   const x=Math.sin((b.lat-a.lat)*r/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin((b.lon-a.lon)*r/2)**2;
   return 12742000*Math.asin(Math.sqrt(Math.min(1,x)));
 }
-// Prioritize both ends of stationary intervals, segment boundaries and the
-// start/finish. Fill the remaining slots evenly among the other samples.
+// A segment boundary requires both samples. Losing either one can turn a
+// GPS gap into a steep climb in the planner or a straight line on the map.
 function simplify(points,keep) {
   if(points.length<=MAX_KEEP) return points;
-  const fixed=[0], rest=[];
+  const fixed=[0], stops=[], rest=[];
   for(let i=1;i<points.length-1;i++){
     const stop = (points[i][4]===points[i-1][4]) !== (points[i][4]===points[i+1][4]);
-    (stop||keep.has(i)||keep.has(i+1)?fixed:rest).push(i);
+    (keep.has(i)||keep.has(i+1)?fixed:stop?stops:rest).push(i);
   }
   fixed.push(points.length-1);
+  check(fixed.length<=MAX_KEEP,'Too many separate GPS segments. Split this track into smaller files.');
   const take=(arr,n)=>Array.from({length:n},(_,i)=>arr[Math.round(i*(arr.length-1)/Math.max(1,n-1))]);
-  const indices=fixed.length>=MAX_KEEP?take(fixed,MAX_KEEP):
-    fixed.concat(take(rest,MAX_KEEP-fixed.length)).sort((a,b)=>a-b);
+  const slots=MAX_KEEP-fixed.length;
+  const indices=fixed.concat(take(stops,Math.min(slots,stops.length)),take(rest,Math.max(0,slots-stops.length))).sort((a,b)=>a-b);
   return indices.map(i=>points[i]);
 }
 function build(o,samples) {
@@ -141,6 +142,18 @@ function build(o,samples) {
   }
   return ride;
 }
+
+// The source declared an activity, even if a recorder omitted its clock.
+// Keep that distinction when geometry alone would look like a planned course.
+function activity(meta,samples) {
+  // An incomplete export may contain placeholder zeroes for every odometer
+  // reading. Preserve the available positions even without a session clock.
+  if(!meta.elapsed&&!samples.some(p=>p.t!=null||p.m>0))for(const p of samples)p.m=null;
+  const ride=build({...meta,title:meta.title||'Bike ride'},samples);
+  if(ride.points&&!ride.elapsed)ride.recorded=true;
+  return ride;
+}
+export const plannedTrack=r=>!!r.points&&!r.elapsed&&!r.recorded;
 
 // Route planners can add target times, virtual-partner data or placeholder
 // timestamps. A course carries geometry only, even if the file looks timed.
@@ -239,7 +252,7 @@ function tcx(node) {
     if(distances.length&&distances.every(d=>d>0))meta.distance=distances.reduce((a,b)=>a+b,0);
     return course(meta,samples);
   }
-  return build({...meta,start,distance:total,elapsed:clock||null},samples);
+  return activity({...meta,start,distance:total,elapsed:clock||null},samples);
 }
 function* xml(text,file) {
   check(!/\0|<!\s*(?:DOCTYPE|ENTITY)|<\?(?!xml\s)/i.test(text),'External XML declarations are not supported.');
@@ -335,7 +348,7 @@ function* fit(bytes,file) {
     if(kind===18){
       check(sessions.length<500,'Too many FIT sessions.');
       sessions.push({sport:v[5],start:fitDate(v[2]),endTime:fitDate(v[253]),
-        elapsed:scaled(v[7],1000),moving:scaled(v[59]??v[8],1000),distance:scaled(v[9],100),
+        elapsed:scaled(v[7],1000)||null,moving:scaled(v[59]??v[8],1000),distance:scaled(v[9],100),
         hr:v[16],cadence:v[18],power:v[20],gain:v[22],temp:v[57]});
     }
     if(kind===20){
@@ -368,7 +381,7 @@ function* fit(bytes,file) {
       while(i<samples.length&&samples[i].t<=upper&&(next==null||samples[i].t<next))i++;
       pts=samples.slice(begin,i);
     }
-    try{yield {ride:build({...s,cycling,title,source:'FIT'},pts)}}
+    try{yield {ride:activity({...s,cycling,title,source:'FIT'},pts)}}
     catch(err){yield result(err,file)}
   }
 }
@@ -413,7 +426,7 @@ function duration(x){
 function* csv(text,file,options){
   const it=rows(text),header=it.next().value?.map(normalize);
   if(!header||!header.some(c=>/^distance/.test(c))||
-    !header.some(c=>/^(activitydate|activitytype|sport|sporttype|elapsedtime|elapsedseconds|duration|starttime|startdate|movingtime|date|time)$/.test(c)))
+    !header.some(c=>/^(record|recordtype|activitydate|activitytype|sport|sporttype|elapsedtime|elapsedseconds|duration|starttime|startdate|movingtime|date|time)$/.test(c)))
       throw new Skip('CSV is not an activity summary.');
   const strava=header.includes('activitydate')||header.includes('activityid');
   const imperial=options.units==='mi'||options.units==='imperial';
@@ -424,7 +437,17 @@ function* csv(text,file,options){
     const raw=key=>header.indexOf(key)!==header.lastIndexOf(key)?row[header.lastIndexOf(key)]:'';
     const path=field('filename','file','filepath');
     try {
-      const cycling=classify(field('activitytype','sporttype','sport','type'));
+      const record=field('record','recordtype'),sport=field('activitytype','sporttype','sport','type');
+      // Non-activity spreadsheet rows must not suppress an accompanying GPS file.
+      if([record,sport].some(v=>/^(course|route)$/i.test(v))){
+        yield {skipped:'A CSV course row has no GPS track. Restore a JSON backup or import a GPX file.',file:file+' · '+(index+1)};
+        continue;
+      }
+      if(/^setup$/i.test(record)){
+        yield {skipped:'Restore Garage setups from a JSON backup.',file:file+' · '+(index+1)};
+        continue;
+      }
+      const cycling=classify(sport);
       if(cycling===false)throw new Skip('Non-cycling activity.');
       const s=field('distance','distancekm','distancemi','distancemiles','distancekilometers','distancekilometres');
       const m=metric(raw('distance')||field('distancem','distancemeters','distancemetres'));
@@ -535,10 +558,19 @@ async function content(blob,path,ctx){
   if(/\.gz$/i.test(path))return inflate(blob,'gzip',Math.min(MAX_ENTRY,blob.size*300+MB),ctx);
   return read(blob);
 }
+function compatible(original,metadata){
+  if(plannedTrack(original))return false;
+  // Do not spend a file's single CSV summary on a different session.
+  if(original.start&&metadata.start)
+    return Math.abs(Date.parse(original.start)-Date.parse(metadata.start))<=60000;
+  return Math.abs(original.distance-metadata.distance)<=Math.max(50,original.distance*.1);
+}
 function merge(original,metadata){
   const r={...metadata,...original};
-  for(const k of ['title','bike','providerId','moving','gain','hr','cadence','power','temp'])
+  const fields=original.recorded?['title','bike','providerId']:['title','bike','providerId','moving','gain','hr','cadence','power','temp'];
+  for(const k of fields)
     if(metadata[k]!=null)r[k]=metadata[k];
+  if(r.elapsed)delete r.recorded;
   if(!metadata.unclassified||!original.unclassified)delete r.unclassified;
   if(r.moving>r.elapsed)delete r.moving;
   return r;
@@ -569,7 +601,7 @@ async function* group(entries,ctx,depth){
       const bytes=await content(await entry.open(),path,ctx);
       if(type==='csv'){
         for(const item of csv(textDecoder.decode(bytes),file,ctx)){
-          const {path:name,...out}=item,k=keyFor(name);
+          const {path:name='',...out}=item,k=keyFor(name);
           if(k&&originals.get(k)===1&&!matched.has(k)&&!out.error) {
             matched.set(k,out);
             if(out.ride){pending.add(out);continue}
@@ -580,12 +612,9 @@ async function* group(entries,ctx,depth){
         const records=type==='fit'?fit(bytes,file):xml(textDecoder.decode(bytes),file);
         const metadata=matched.get(key);
         for(const out of records){
-          // A matching basename cannot establish that a planned route was
-          // ridden. Keep the activity summary independent of the course.
-          const planned=out.ride?.points&&!out.ride.elapsed;
-          if(!planned&&metadata?.ride&&pending.has(metadata)&&(out.ride||out.skipped)){
+          if(out.ride&&metadata?.ride&&pending.has(metadata)&&compatible(out.ride,metadata.ride)){
             pending.delete(metadata);matched.delete(key);
-            if(out.ride)out.ride=merge(out.ride,metadata.ride);
+            out.ride=merge(out.ride,metadata.ride);
           }
           yield out;
         }

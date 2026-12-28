@@ -36,3 +36,6 @@
   .transfer .tx-ready>*{width:100%}
   .transfer .tx-records>div{padding:.35rem .7rem .8rem}
 }
+.transfer .tx-rename{display:grid;gap:.35rem;margin:.5rem 0 0 2rem;font-weight:500}
+.transfer .tx-rename input[aria-invalid=true]{border-color:#ffb9a9}
+.transfer .tx-warning{font-size:.93rem;color:#ffb9a9}

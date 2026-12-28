@@ -44,7 +44,7 @@ test('verified subject controls identity and gated asset access, never inbound i
   const req=makeWorker(),jwt=token();
   const viewer=await view(await req('/library',jwt));assert(viewer);
   const me=await req('/api/me',jwt,config,{'X-Rider-View':viewer});
-  assert.deepEqual(await me.json(),{email:claims.email});
+  assert.deepEqual(await me.json(),{email:claims.email,requestsEnabled:false});
   assert.equal((await req('/api/me',token({sub:'other'}),config,{'X-Rider-View':viewer})).status,403);
   const page=await req('/ride/trail.js',jwt);
   assert.match(page.headers.get('Content-Type'),/javascript/);assert.match(page.headers.get('Cache-Control'),/no-store/);
@@ -147,7 +147,7 @@ test('loopback demo uses generated isolated accounts, revokes sessions and rejec
   assert.equal(await (await get('/',external)).text(),pages.login);
   assert.equal((await get('/api/me',external)).status,403);
   assert(ha['X-Rider-View']);assert.notEqual(ha['X-Rider-View'],hb['X-Rider-View']);
-  assert.deepEqual(await (await get('/api/me',ha)).json(),{email:'demo-a@example.invalid'});
+  assert.deepEqual(await (await get('/api/me',ha)).json(),{email:'demo-a@example.invalid',requestsEnabled:true});
   const save=Origin=>fetch(origin+'/api/rides',{method:'POST',headers:{...forged,...ha,Origin,'Content-Type':'application/json'},
     body:JSON.stringify({items:[{source:'CSV',sport:'Ride',title:'Test fixture',distance:1600,elapsed:450}]})});
   assert.equal((await save('https://other.invalid')).status,403);

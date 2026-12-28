@@ -98,8 +98,18 @@ test('Empty and undated states link to the library import and log actions',()=>{
   a.cleanup();assert.equal(Object.keys(a.listeners).length,0);
   assert.match(mount([ride(0,{start:null})]).root.innerHTML,/undated entries/);
 });
-test('Single ride, no power and stale deep link stay useful',()=>{
-  const a=mount([ride(0,{power:null,setup:{},pointCount:81})],{selectedRideId:'missing'});
+test('Unavailable, undated and incomplete direct links never substitute another rider effort',()=>{
+  for(const [id,fields] of [['missing',null],['undated',{start:null}],['no-time',{elapsed:null}],['course',{elapsed:null,start:null,pointCount:3}]]){
+    const entries=[ride(0,{title:'Other ride'})];
+    if(fields)entries.push(ride(-1,{id,...fields}));
+    const app=mount(entries,{selectedRideId:id});
+    assert.match(app.root.innerHTML,fields?/valid start date and elapsed time/:/no longer in your journal/);
+    assert.doesNotMatch(app.root.innerHTML,/Other ride|data-reference/);
+    app.cleanup();
+  }
+});
+test('Single ride without measured power stays useful',()=>{
+  const a=mount([ride(0,{power:null,setup:{},pointCount:81})]);
   assert.match(a.part('match'),/No earlier route match/);
   assert.match(a.part('next'),/\/plan\?id=r0/);
   assert.match(a.part('metrics'),/No earlier rides/);

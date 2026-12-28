@@ -106,7 +106,7 @@ export async function startLocal({port=0,database=':memory:'}={}){
     }
     const headers=new Headers();
     for(const [k,v] of Object.entries(req.headers))if(typeof v==='string')headers.set(k,v);
-    const result=await dispatch(new Request(url,{method,headers,body:chunks.length?Buffer.concat(chunks):undefined}),{DB},rider,rider===riders.get('A'));
+    const result=await dispatch(new Request(url,{method,headers,body:chunks.length?Buffer.concat(chunks):undefined}),{DB},rider,{enabled:true,admin:rider===riders.get('A')});
     if(rider===riders.get('B')&&url.pathname==='/insights'&&method==='GET'&&result.ok){
       const page=await result.text();
       return new Response(page.replace('<head>','<head><meta name="examples-local" content="synthetic">'),{headers:result.headers});

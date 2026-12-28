@@ -1,7 +1,7 @@
 import {mountJournal,isCourse} from './journal.js';
 import {mountRequests,openCourseRequest} from './requests.js';
 import {mountGoals} from './goals.js';
-import {mountInsights} from './insights.js';
+import {mountInsights,eligible} from './insights.js';
 import {mountTransfer} from './transfer.js';
 import {api} from './session.js';
 import {mountPlan} from './plan.js';
@@ -86,7 +86,7 @@ function mini(points){
  if(!points.length)return '<div class="thumb emptyIcon"><svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.6"><circle cx="10" cy="26" r="7"/><circle cx="30" cy="26" r="7"/><path d="M10 26l7-11h9l-6 11H10m20 0-6-16h-4m-4 3 4 13M12 12h6"/></svg></div>';
  const ys=points.map(p=>-p[0]),xs=points.map(p=>p[1]*Math.cos(points[0][0]*Math.PI/180)),mid=a=>(Math.max(...a)+Math.min(...a))*.5;
  const x=mid(xs),y=mid(ys),scale=Math.min(70/(Math.max(...xs)-Math.min(...xs)||.00001),46/(Math.max(...ys)-Math.min(...ys)||.00001));
- const d=points.map((p,i)=>[(44+(xs[i]-x)*scale).toFixed(1),(31+(ys[i]-y)*scale).toFixed(1)].join(','));
+ const d=points.map((p,i)=>(i&&p[2]===1?'M':'')+[(44+(xs[i]-x)*scale).toFixed(1),(31+(ys[i]-y)*scale).toFixed(1)].join(','));
  return '<svg class="thumb" viewBox="0 0 88 62" aria-hidden="true"><path d="M'+d.join(' ')+'" fill="none" stroke="#d1fc46" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/><circle cx="'+d[0].split(',')[0]+'" cy="'+d[0].split(',')[1]+'" r="2.7" fill="white"/></svg>'
 }
 function history(){
@@ -110,7 +110,7 @@ async function plan(){
  const goal=await api('goal').catch(()=>null);
  mountPlan($('scenarios'),{fullerton,goal:goal?.seconds,rides:options,presets:list,loadRide:details,selectedRideId:selected,selectedPresetId:params.get('preset')||match?.id})
 }
-async function detail(){
+async function detail(requestsEnabled){
  const r=await details(selected);
  let matched=false;
  if(r.timed){try{libraryPace(r,course);matched=true}catch{}}
@@ -124,11 +124,11 @@ async function detail(){
  (r.pointCount?'<div id="replay"></div>':'<section class="card"><h3>Ride summary</h3><p>This entry has no GPS trace. Import the matching original activity to add a replay.</p></section>')+
  (sensors.length?'<section class="card"><h3>Sensors</h3>'+stats(sensors.map(([k,v,u])=>[k,value(v,u)]))+'</section>':'')+
  '<div class="actions">'+(r.elapsed?'<a class="secondary" href="/compare?id='+r.id+'">Compare rides</a>':'')+(r.pointCount?'<a class="secondary" href="/plan?id='+r.id+'">Plan this course</a>':'')+'</div>'+
- '<p class="muted small">'+(r.pointCount?(r.timed?'Playback uses recorded timing. ':'Untimed course preview. ')+(matched?'The 3D illustration follows the Fullerton trail. ':'The trace shows this course independently of the Fullerton illustration. '):'')+'Moving time and ascent may be estimated when absent from the export.</p></div>'+
+ '<p class="muted small">'+(r.pointCount?(r.timed?'Playback uses recorded timing. ':saved?'Untimed course preview. ':'GPS trace without per-point timing. ')+(matched?'The 3D illustration follows the Fullerton trail. ':'The trace shows this course independently of the Fullerton illustration. '):'')+'Moving time and ascent may be estimated when absent from the export.</p></div>'+
  '<aside class="card"><h3>Setup & conditions</h3>'+(config||'<p>Record your equipment, effort and trail conditions for this ride.</p>')+'<div class="actions">'+(r.setup.bike?'<button class="secondary" id="remember">Save as preset</button>':'')+'</div></aside></div>';
  main.querySelector('.sectionTitle .actions').insertAdjacentHTML('beforeend','<button type="button" class="secondary" data-transfer="'+r.id+'">Export</button>');
  if(r.pointCount)mountReplay($('replay'),r);
- if(!saved)main.querySelector('aside').insertAdjacentHTML('beforeend','<p><a class="secondary" href="/insights?id='+r.id+'">Explore similar rides ↗</a></p>');
+ if(eligible(r))main.querySelector('aside').insertAdjacentHTML('beforeend','<p><a class="secondary" href="/insights?id='+r.id+'">Explore similar rides ↗</a></p>');
  if(matched){
    const current=libraryPace(r,course);
    const items=LoopGuide.splits(course,current,null);
@@ -136,7 +136,7 @@ async function detail(){
    const links=items.map(x=>'<a href="/?ride='+r.id+'#chapter='+(x.i+1)+'"><span>'+String(x.i+1).padStart(2,'0')+'</span><strong>'+esc(x.name)+'</strong><span>'+fmt(x.seconds)+'</span></a>');
    main.querySelector('aside').insertAdjacentHTML('beforeend','<details class="lapSplits"><summary>Fullerton splits · 24 chapters</summary><p class="small muted">Elapsed time includes stops. Gaps indicate an uncertain match. Select a chapter to replay.</p>'+links.join('')+'</details>')
  }
- if(!matched){
+ if(!matched&&requestsEnabled){
    main.querySelector('aside').insertAdjacentHTML('beforeend','<button type="button" class="journalLink" id="suggestCourse">Request a virtual course ↗</button>');
    $('suggestCourse').onclick=()=>openCourseRequest({api,open,close,notify,title:r.setup?.course||''})
  }
@@ -200,9 +200,10 @@ async function init(){
  if(route==='/requests'){document.title='Course requests · Fullerton Loop';return mountRequests(main,{api,open,close,notify})}
  [rides,presets]=await Promise.all([route==='/garage'?[]:list('rides'),list('bikes')]);
  if(route==='/insights'){
-   main.innerHTML='<div id="goals"></div><div id="historyInsights"></div>';
+   const blocked=selected&&!rides.some(r=>r.id===selected&&eligible(r));
+   main.innerHTML=(blocked?'':'<div id="goals"></div>')+'<div id="historyInsights"></div>';
    mountInsights($('historyInsights'),{rides,presets,selectedRideId:selected,loadRide:details});
-   await mountGoals($('goals'),{rides,loadRide:details,api,examples:!!document.querySelector('meta[name="examples-local"]')})
- }else if(route==='/garage')garage();else if(route==='/plan')await plan();else if(route==='/compare')comparison();else if(selected)await detail();else history()
+   if(!blocked)await mountGoals($('goals'),{rides,loadRide:details,api,examples:!!document.querySelector('meta[name="examples-local"]')})
+ }else if(route==='/garage')garage();else if(route==='/plan')await plan();else if(route==='/compare')comparison();else if(selected)await detail(me.requestsEnabled);else history()
 }
 init().catch(e=>{main.innerHTML='<h1>Unable to open this page</h1><p>'+esc(e.message)+'</p><a href="/library" class="primary">My rides</a>'});

@@ -12,7 +12,7 @@ const normalized=x=>label(x).toLowerCase();
 const fmt=(x,places=0)=>x.toLocaleString('en-US',{minimumFractionDigits:places,maximumFractionDigits:places});
 const rideDate=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',year:'numeric'});
 const stamp=r=>typeof r?.start==='string'?Date.parse(r.start):NaN;
-const eligible=r=>positive(r?.elapsed)&&finite(stamp(r));
+export const eligible=r=>positive(r?.elapsed)&&finite(stamp(r));
 
 // Represent local calendar dates as integers. DST changes should not move a
 // ride into an adjacent reporting week or change the number of days shown.
@@ -281,6 +281,14 @@ function methodology(t){
 export function mountInsights(root,{rides=[],presets=[],selectedRideId}={}){
   const timed=rides.filter(eligible);
   const initial=timed.find(r=>r.id===selectedRideId);
+  if(selectedRideId&&!initial){
+    const entry=rides.find(r=>r.id===selectedRideId);
+    const reason=entry?'This entry needs a valid start date and elapsed time for ride comparisons.':'This ride is no longer in your journal.';
+    root.innerHTML='<div class="insights"><h1>Insights</h1><section class="blank"><h2>Comparison unavailable</h2><p>'+reason+'</p>'+
+      '<div class="actions"><a class="primary" href="'+(entry?rideLink(entry.id):'/library')+'">'+(entry?'View entry':'Open journal')+'</a>'+
+      '<a class="secondary" href="/insights">All insights</a></div></section></div>';
+    return ()=>{}
+  }
   let through=initial?localDay(initial.start):undefined,weeks=4,metric=timed.some(r=>positive(r.distance))?'distance':'elapsed';
   let focus=initial?.id,setupKey='bike',peers='similar',trend,weekIndex=weeks-1;
   let disposed=false;

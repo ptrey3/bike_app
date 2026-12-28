@@ -19,9 +19,9 @@ export function createWorker(fetchKeys){
       if(url.pathname==='/login')return redirect('/');
       if(url.pathname==='/logout')return redirect('/cdn-cgi/access/logout');
       // Only the signed Access claim and a single server-side setting count.
-      const admin=env.COURSE_ADMIN_EMAIL;
-      const courseAdmin=typeof admin==='string'&&admin.trim().toLowerCase()===rider.email.toLowerCase();
-      return dispatch(request,env,rider,courseAdmin);
+      const reviewer=typeof env.COURSE_ADMIN_EMAIL==='string'?env.COURSE_ADMIN_EMAIL.trim().toLowerCase():'';
+      const enabled=reviewer.length<=254&&/^[^@,;\s<>]+@[^@,;\s<>]+\.[^@,;\s<>.]+$/.test(reviewer);
+      return dispatch(request,env,rider,{enabled,admin:enabled&&reviewer===rider.email.toLowerCase()});
     }
   };
 }

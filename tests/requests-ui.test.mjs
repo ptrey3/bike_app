@@ -81,7 +81,7 @@ function library() {
 
 test('Only the owner list renders for a rider and withdrawal requires confirmation', async () => {
   const ui = library(), calls = [];
-  const data = {admin:false, items:[{...record, title:'<svg>', area:'"Area"', note:'<script>secret</script>'}], queue:[{...record,title:'Other trail'}]};
+  const data = {admin:false, enabled:true, items:[{...record, title:'<svg>', area:'"Area"', note:'<script>secret</script>'}], queue:[{...record,title:'Other trail'}]};
   const api = async (...args) => {
     calls.push(args);
     if (args[1] === 'DELETE') data.items = [];
@@ -102,7 +102,7 @@ test('The manager can submit only a status change from the review queue', async 
   const ui = library(), writes = [];
   const api = async (...args) => {
     if (args.length > 1) writes.push(args);
-    return {admin:true, items:[], queue:[{...record, status:writes.length ? 'planned' : 'submitted'}]};
+    return {admin:true, enabled:true, items:[], queue:[{...record, status:writes.length ? 'planned' : 'submitted'}]};
   };
   await mountRequests(ui.main, {api,notify(){}});
   assert.match(ui.main.innerHTML, /Review queue/);
@@ -123,7 +123,7 @@ test('A withdrawn suggestion disappears when the reviewer attempts a stale updat
   let available = true;
   const api = async (path, method) => {
     if (method === 'PATCH') throw Error('Request not found.');
-    return {admin:true, items:[], queue:available ? [record] : []};
+    return {admin:true, enabled:true, items:[], queue:available ? [record] : []};
   };
   await mountRequests(ui.main, {api, notify:msg => messages.push(msg)});
   await ui.switches[1].onclick();
@@ -135,4 +135,16 @@ test('A withdrawn suggestion disappears when the reviewer attempts a stale updat
   assert.deepEqual(messages, ['Request not found.']);
   assert.doesNotMatch(ui.main.innerHTML, /Carbon Canyon/);
   assert.match(ui.main.innerHTML, /Review queue is empty/);
+});
+
+test('paused reviews hide submission without blocking withdrawal or status',async()=>{
+  const ui=library(),data={enabled:false,admin:false,items:[record],queue:[]};
+  await mountRequests(ui.main,{api:async()=>data,open:ui.open,close(){},notify(){}});
+  assert.match(ui.main.innerHTML,/New requests are paused/);
+  assert.match(ui.main.innerHTML,/Withdraw request/);
+  assert.doesNotMatch(ui.main.innerHTML,/data-request-course/);
+  data.items=[];
+  await mountRequests(ui.main,{api:async()=>data,open:ui.open,close(){},notify(){}});
+  assert.match(ui.main.innerHTML,/New requests are paused/);
+  assert.doesNotMatch(ui.main.innerHTML,/data-request-course/);
 });

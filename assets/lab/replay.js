@@ -1,16 +1,12 @@
 // Offline track replay. No requests, data persistence or telemetry.
+import {metres,trackSegments} from './track-gaps.js';
 const MI=1609.344,FT=3.280839895,RAD=Math.PI/180;
 const valid=Number.isFinite,clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const lerp=(a,b,t)=>a+(b-a)*t;
 const wrap=x=>((x+540)%360)-180;
-const distance=(a,b)=>{
-  const m=Math.sin((a[0]-b[0])*RAD/2)**2+Math.cos(a[0]*RAD)*Math.cos(b[0]*RAD)*Math.sin((b[1]-a[1])*RAD/2)**2;
-  return 12742000*Math.asin(Math.sqrt(clamp(m,0,1)));
-};
-function bracket(x,a){
-  let i=0,j=a.length-1;
+function bracket(x,a,i=0,j=a.length-1){
+  if(x<=a[i]||i===j)return [i,0];
   while(j-i>1){const m=(i+j)>>1;if(a[m]<=x)i=m;else j=m}
-  if(x<=a[0])return [0,0];
   return [i,x>=a[j]?1:clamp((x-a[i])/(a[j]-a[i]||1),0,1)];
 }
 function interpolate(a,b,f){
@@ -27,7 +23,9 @@ export function buildTrace(ride){
   const sensors=[false,false,false];
   let minX=0,minY=0,maxX=0,maxY=0,low=Infinity,high=-Infinity,last=-1,partial=false;
   let timed=Number(ride.timed)===1&&valid(p[0][3])&&valid(p[n-1][3])&&p[n-1][3]>p[0][3]&&p[0][3]>=0;
-  let meters=p.every((a,i)=>valid(a[4])&&(!i||a[4]>=p[i-1][4]))&&p[n-1][4]>p[0][4];
+  const meters=p.every((a,i)=>valid(a[4])&&(!i||a[4]>=p[i-1][4]))&&p[n-1][4]>p[0][4];
+  const sections=meters?trackSegments(p):[{first:0,last:n-1}],section=new Array(n);
+  for(const part of sections)section.fill(part,part.first,part.last+1);
   const lat=p.reduce((s,a)=>s+a[0],0)/n,scale=6371000*RAD,lonScale=scale*Math.max(.0001,Math.cos(lat*RAD));
   let haveProfile=false;
   for(let i=0;i<n;i++){
@@ -35,12 +33,12 @@ export function buildTrace(ride){
     if(i){
       x[i]=x[i-1]+wrap(a[1]-p[i-1][1])*lonScale;
       y[i]=(p[0][0]-a[0])*scale;
-      d[i]=meters?a[4]-p[0][4]:d[i-1]+distance(p[i-1],a);
+      d[i]=meters?a[4]-p[0][4]:d[i-1]+metres(p[i-1],a);
       minX=Math.min(minX,x[i]);minY=Math.min(minY,y[i]);maxX=Math.max(maxX,x[i]);maxY=Math.max(maxY,y[i]);
     }
     if(valid(a[2])){
       low=Math.min(low,a[2]);high=Math.max(high,a[2]);
-      if(i&&valid(p[i-1][2]))haveProfile=true;
+      if(i>section[i].first&&valid(p[i-1][2]))haveProfile=true;
     }
     for(let j=0;j<3;j++)if(valid(a[j+5]))sensors[j]=true;
     if(timed&&valid(a[3])){
@@ -59,27 +57,31 @@ export function buildTrace(ride){
   if(!(d[n-1]>0)||(!maxX&&!maxY&&!minX&&!minY))throw Error('This track has no measurable GPS movement.');
   const axis=timed?t:d;
   const end=timed&&valid(ride.elapsed)?Math.max(t[n-1],ride.elapsed):axis[n-1];
-  return {p,n,d,t,x,y,minX,maxX,minY,maxY,low,high,axis,end,timed,partial:partial&&timed,sensors,haveProfile};
+  return {p,n,d,t,x,y,minX,maxX,minY,maxY,low,high,axis,end,timed,partial:partial&&timed,sensors,haveProfile,section,gaps:sections.length-1};
 }
-function atHeight(m,d){
-  const [i,f]=bracket(d,m.d);
+function atHeight(m,d,{first,last}){
+  if(first===last)return m.p[first][2];
+  const [i,f]=bracket(d,m.d,first,last);
   return interpolate(m.p[i][2],m.p[i+1][2],f);
 }
 export function sampleTrace(m,value){
   const v=clamp(valid(value)?value:0,0,m.end),[i,f]=bracket(v,m.axis),j=i+1;
-  const d=lerp(m.d[i],m.d[j],f),x=lerp(m.x[i],m.x[j],f),y=lerp(m.y[i],m.y[j],f);
-  const a=m.p[i],b=m.p[j],z=interpolate(a[2],b[2],f),before=v<m.axis[0],after=v>m.axis[m.n-1];
+  // A timed gap advances the clock only. Hold position until the next fix.
+  const split=m.section[i]!==m.section[j],gap=split&&f>0&&f<1,position=gap?0:f;
+  const d=lerp(m.d[i],m.d[j],position),x=lerp(m.x[i],m.x[j],position),y=lerp(m.y[i],m.y[j],position);
+  const a=m.p[i],b=m.p[j],z=gap?null:interpolate(a[2],b[2],f),before=v<m.axis[0],after=v>m.axis[m.n-1];
   const dt=m.t[j]-m.t[i],ds=m.d[j]-m.d[i];
-  const observed=m.timed&&valid(a[3])&&valid(b[3])&&dt>0&&!before&&!after;
+  const observed=m.timed&&!split&&valid(a[3])&&valid(b[3])&&dt>0&&!before&&!after;
   const mph=observed?ds/dt*3600/MI:null;
-  const left=Math.max(0,d-25),right=Math.min(m.d[m.n-1],d+25);
-  const lo=atHeight(m,left),hi=atHeight(m,right);
+  const part=m.section[f>=1?j:i];
+  const left=Math.max(m.d[part.first],d-25),right=Math.min(m.d[part.last],d+25);
+  const lo=atHeight(m,left,part),hi=atHeight(m,right,part);
   const grade=valid(z)&&valid(lo)&&valid(hi)&&right-left>=2?100*(hi-lo)/(right-left):null;
   // Device channels retain actual sample values. Never fill absent readings
   // with zeros, or carry values beyond the recorded part of a timed file.
   const row=f>=1?b:a;
-  const channels=[5,6,7].map(k=>!before&&!after&&valid(row[k])?row[k]:null);
-  return {v,i,f,d,x,y,z,grade,mph,channels,stopped:observed&&ds===0,elapsed:m.timed?v:null};
+  const channels=[5,6,7].map(k=>!gap&&!before&&!after&&valid(row[k])?row[k]:null);
+  return {v,i,f,d,x,y,z,grade,mph,channels,gap,stopped:observed&&ds===0,elapsed:m.timed?v:null};
 }
 function clock(s){
   const t=Math.floor(s),h=Math.floor(t/3600),m=Math.floor(t/60)%60;
@@ -137,7 +139,7 @@ function drawMap(m,base,overlay,dpr){
   let last=0;
   for(let i=1;i<m.n-1;i++){
     const dx=m.x[i]-m.x[last],dy=m.y[i]-m.y[last];
-    if((dx*dx+dy*dy)*zoom*zoom>=.65){nodes.push(i);last=i}
+    if(m.section[i].first===i||m.section[i].last===i||(dx*dx+dy*dy)*zoom*zoom>=.65){nodes.push(i);last=i}
   }
   nodes.push(m.n-1);
   function path(ctx,s){
@@ -145,9 +147,10 @@ function drawMap(m,base,overlay,dpr){
     ctx.moveTo(sx(m.x[0]),sy(m.y[0]));
     for(let i=1;i<nodes.length;i++){
       const j=nodes[i];if(s&&j>s.i)break;
-      ctx.lineTo(sx(m.x[j]),sy(m.y[j]));
+      if(m.section[j].first===j)ctx.moveTo(sx(m.x[j]),sy(m.y[j]));
+      else ctx.lineTo(sx(m.x[j]),sy(m.y[j]));
     }
-    if(s)ctx.lineTo(sx(s.x),sy(s.y));
+    if(s&&m.section[s.i].last!==s.i)ctx.lineTo(sx(s.x),sy(s.y));
   }
   function stroke(ctx,col,size){ctx.strokeStyle=col;ctx.lineWidth=size;ctx.stroke()}
   path(c);stroke(c,'#091410c9',7.5);stroke(c,'#96b1a8',3.3);
@@ -165,6 +168,7 @@ function drawMap(m,base,overlay,dpr){
   function seek(x,y,current){
     let best=32*32,v=null;
     for(let j=1;j<m.n;j++){
+      if(m.section[j].first===j)continue;
       const u=sx(m.x[j-1]),w=sy(m.y[j-1]),dx=sx(m.x[j])-u,dy=sy(m.y[j])-w;
       const den=dx*dx+dy*dy;
       const f=den?clamp(((x-u)*dx+(y-w)*dy)/den,0,1):0;
@@ -188,12 +192,14 @@ function drawChart(m,base,overlay,dpr){
     fill.addColorStop(0,'#90b3a667');fill.addColorStop(1,'#6085791c');
     let start=-1;
     for(let i=0;i<=m.n;i++){
-      if(i<m.n&&valid(m.p[i][2])){
-        if(start<0){start=i;c.beginPath();c.moveTo(X(m.axis[i]),Y(m.p[i][2]))}
-        else c.lineTo(X(m.axis[i]),Y(m.p[i][2]));
-      }else if(start>=0){
+      const height=i<m.n&&valid(m.p[i][2]);
+      if(start>=0&&(!height||m.section[i].first===i)){
         c.lineWidth=1.8;c.strokeStyle='#a1bcb3';c.lineJoin='round';c.stroke();
         c.lineTo(X(m.axis[i-1]),h);c.lineTo(X(m.axis[start]),h);c.closePath();c.fillStyle=fill;c.fill();start=-1;
+      }
+      if(height){
+        if(start<0){start=i;c.beginPath();c.moveTo(X(m.axis[i]),Y(m.p[i][2]))}
+        else c.lineTo(X(m.axis[i]),Y(m.p[i][2]));
       }
     }
   }
@@ -207,6 +213,7 @@ function drawChart(m,base,overlay,dpr){
     if(x>0)active.drawImage(color,0,0,color.width*x/w,color.height,0,0,x,h);
     line(active,0,h-1,w,h-1,'#53736a',2);line(active,0,h-1,x,h-1,lime,2);
     line(active,edge,0,edge,h,'#ecf7cd',1.6);
+    if(s.gap)return;
     const y=m.haveProfile&&valid(s.z)?Y(s.z):h-6;
     circle(active,clamp(x,5,w-5),y,5.1,bg);circle(active,clamp(x,5,w-5),y,3.7,lime)
   };
@@ -225,7 +232,8 @@ export function mountReplay(root,ride){
   const stats=[...(m.timed?[['speed','Speed','mph']]:[]),['elevation','Elevation','ft'],['grade','Grade','%'],
     ...[['hr','Heart rate','bpm'],['power','Power','W'],['cadence','Cadence','rpm']].filter((_,i)=>m.sensors[i])];
   const rates=m.timed?[1,2,5,10,20,40,80]:[.5,1,2,4,8];
-  const cover=m.timed?(m.partial?'Gaps in timestamps are interpolated. Speed is hidden through gaps.':''):'No usable timing. Preview advances by distance without an estimated pace.';
+  const cover=[m.timed?(m.partial?'Gaps in timestamps are interpolated. Speed is hidden through gaps.':''):'No usable timing. Preview advances by distance without an estimated pace.',
+    m.gaps?'GPS sections are shown separately. Missing links have no recorded distance.':''].filter(Boolean).join(' ');
   const metrics=stats.map(([key,name,unit])=>`<div><dt>${name}</dt><dd><span data-${key}></span> <small>${unit}</small></dd></div>`).join('');
   const routeName=m.timed?'Elapsed time':'Distance';
   host.innerHTML=`<div class="tr-map" data-map title="Select a point on the trace to jump there">
@@ -274,7 +282,7 @@ export function mountReplay(root,ride){
       put(caption,value>0?'Resume':'Play');toggle.setAttribute('aria-label',value>0?'Resume route':'Play route')
     }
     put(marker,miles(s.d));put(clockLabel,fmt(value));
-    put(state,finished?'Finished':drag!==null?'Scrubbing':!m.timed?(playing?'Distance preview':'Preview'):!playing?'Paused':s.stopped?'Recorded stop':'Playing');
+    put(state,finished?'Finished':s.gap?'GPS gap':drag!==null?'Scrubbing':!m.timed?(playing?'Distance preview':'Preview'):!playing?'Paused':s.stopped?'Recorded stop':'Playing');
     display('speed',s.mph,1);display('elevation',valid(s.z)?s.z*FT:null);
     display('grade',s.grade,1,true);
     ['hr','power','cadence'].forEach((key,i)=>display(key,s.channels[i]));
