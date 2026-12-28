@@ -1,3 +1,6 @@
+import {garageKey} from '../assets/lab/garage-name.js';
+import {isTrackGap} from '../assets/lab/track-gaps.js';
+
 // Only the verified adapter can supply an internal identity.
 // Never accept an owner from the URL, a cookie, a posted object or an email.
 const base = {
@@ -11,12 +14,12 @@ const base = {
 function reply(value,code=200,type='application/json'){
   return new Response(type==='application/json'?JSON.stringify(value):value,{status:code,headers:{...base,'Content-Type':type+'; charset=utf-8'}})
 }
-export async function fetchRide(req, env, pages){
+export async function fetchRide(req, env, pages, review={}){
   const url=new URL(req.url), path=url.pathname, api=path.startsWith('/api/');
   const user=req.headers.get('x-internal-rider-id'),email=req.headers.get('x-internal-rider-email');
   const signed=!!user?.trim() && !!email?.trim() && !user.includes(',') && !email.includes(',');
   const target=path.replace(/\/$/,'');
-  const section=['/library','/garage','/compare','/plan','/insights'].includes(target);
+  const section=['/library','/garage','/compare','/plan','/insights','/journal','/requests'].includes(target);
   if(section && path!==target)return new Response(null,{status:302,headers:{...base,Location:target+url.search}});
   const gate=section?pages.login.replace('return_to=%2F','return_to='+encodeURIComponent(target)):pages.login;
   if(!signed)return api?reply({error:'Sign in required.'},401):reply(gate,200,'text/html');
@@ -25,14 +28,16 @@ export async function fetchRide(req, env, pages){
   if(typeof asset==='string')return reply(asset,200,path.endsWith('.js')?'text/javascript':path.endsWith('.css')?'text/css':path.endsWith('.svg')?'image/svg+xml':'text/plain');
   const viewer=await digest(user);
   if(!api){
-    const page=path==='/'?pages.ride:['/library','/garage','/compare','/plan','/insights'].includes(path)?pages.library:null;
+    const page=path==='/'?pages.ride:section?pages.library:null;
     return page?reply(page.replace('__VIEWER__',viewer),200,'text/html'):reply('Page not found.',404,'text/plain')
   }
   try{
     if(req.headers.get('X-Rider-View')!==viewer || (req.headers.has('Origin') && req.headers.get('Origin')!==url.origin) || req.headers.get('Sec-Fetch-Site')==='cross-site')return reply({error:'Please reopen your ride library.'},403);
     if(req.method!=='GET'&&req.headers.get('Origin')!==url.origin)return reply({error:'Reload to continue.'},403);
-    if(path==='/api/me'&&req.method==='GET')return reply({email});
+    if(path==='/api/me'&&req.method==='GET')return reply({email,requestsEnabled:review.enabled===true});
     if(path==='/api/goal')return await goalAPI(env.DB,user,req);
+    if(path==='/api/requests'||path.startsWith('/api/requests/'))
+      return await requestsAPI(env.DB,user,req,path,review);
     return await libraryAPI(env.DB, user, req, url)
   }catch(error){
     if(error instanceof Invalid)return reply({error:error.message},error.code);
@@ -92,16 +97,29 @@ function validate(v){
   check(!timed||elapsed>0&&t>trace[0][3],'Check ride timing.');
   check(!trace.length||Math.abs(distance-d)<1&&trace[0][4]<1,'Check track distance.');
   check(start||trace.length||source==='CSV','Enter a ride date.');
-  const step=Math.max(1,Math.ceil(trace.length/55));
-  const preview=trace.filter((p,i)=>i%step===0||i===trace.length-1).map(p=>[+p[0].toFixed(5),+p[1].toFixed(5)]);
+  const recorded=v.recorded===true&&trace.length>0&&!elapsed&&['TCX','FIT'].includes(source)?1:0;
+  const preview=previewPoints(trace);
   const config=setup(v.setup);
   if(source==='Manual')check(elapsed>0 && (config.stops??0)*60<=elapsed,'Check elapsed and stopped time.');
   if(!config.bike&&v.bike)config.bike=str(v.bike);
-  return {title,start,distance,elapsed,moving:source==='Manual'?(config.stops!=null?elapsed-config.stops*60:null):moving,gain:num(v.gain,0,1e6),source,hr:num(v.hr,15,255),power:num(v.power,0,5000),cadence:num(v.cadence,0,300),temp:num(v.temp,-80,80),pointCount:trace.length,timed:timed?1:0,preview:JSON.stringify(preview),setup:JSON.stringify(config),points:JSON.stringify(trace)}
+  return {title,start,distance,elapsed,recorded,moving:source==='Manual'?(config.stops!=null?elapsed-config.stops*60:null):moving,gain:num(v.gain,0,1e6),source,hr:num(v.hr,15,255),power:num(v.power,0,5000),cadence:num(v.cadence,0,300),temp:num(v.temp,-80,80),pointCount:trace.length,timed:timed?1:0,preview:JSON.stringify(preview),setup:JSON.stringify(config),points:JSON.stringify(trace)}
 }
-async function body(req){
+// Keep the thumbnail bounded. A move marker survives even when an entire
+// short segment falls between sampled points.
+function previewPoints(trace){
+  const step=Math.max(1,Math.ceil(trace.length/55)),preview=[];
+  let move=false;
+  for(let i=0;i<trace.length;i++){
+    if(i&&isTrackGap(trace[i-1],trace[i]))move=true;
+    if(i%step&&i!==trace.length-1)continue;
+    const p=trace[i],sample=[+p[0].toFixed(5),+p[1].toFixed(5)];
+    if(move)sample.push(1);
+    preview.push(sample);move=false
+  }
+  return preview
+}
+async function body(req,max=1500000){
   check(req.headers.get('Content-Type')?.split(';')[0].toLowerCase()==='application/json','Only JSON is accepted.');
-  const max=1500000;
   if(!req.body||Number(req.headers.get('Content-Length'))>max)throw new Invalid('Choose a smaller selection.',413);
   const reader=req.body.getReader(),decoder=new TextDecoder();
   let data='',size=0;
@@ -129,24 +147,98 @@ async function goalAPI(db,owner,req){
     .bind(owner,seconds).run();
   return reply({seconds})
 }
-const summary='id,title,start,distance,elapsed,moving,gain,source,hr,power,cadence,temp,pointCount,timed,preview,setup,version';
+// Only these fields can cross the owner boundary. The opaque request ID
+// identifies a suggestion, never a rider, ride, journal entry or equipment.
+const requestFields='id,title,area,note,created,status';
+function suggestionText(value,limit,required=true){
+  check(typeof value==='string'&&!/[\p{Cs}]/u.test(value),'Enter plain text for each field.');
+  const text=str(value.normalize('NFC').replace(/\p{Cf}/gu,''),limit,required).replace(/\s+/g,' ');
+  // Guard against common accidental pastes. Free text is not anonymized.
+  const link=/@|:\/\/|\b(?:www\.|mailto:|geo:)|(?:^|\s)(?:[a-z0-9-]+\.)+[a-z]{2,}\b/i;
+  const coordinates=/\d{1,3}\.\d+\s*°?\s*[NS]?\s*[,;/\s]\s*[-+]?\d{1,3}\.\d+/i;
+  check(!link.test(text)&&!coordinates.test(text),'Leave out contact details, links and exact coordinates.');
+  return text
+}
+async function requestsAPI(db,owner,req,path,review){
+  const enabled=review.enabled===true,admin=enabled&&review.admin===true;
+  const match=path.match(/^\/api\/requests(?:\/([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}))?$/);
+  if(!match)throw new Invalid('Request not found.',404);
+  const id=match[1],method=req.method;
+  const found=row=>{if(!row)throw new Invalid('Request not found.',404);return row};
+  const select='SELECT '+requestFields+' FROM course_requests',sort=' ORDER BY created DESC,id';
+  if(method==='GET'){
+    if(id)return reply(found(await db.prepare(select+' WHERE owner=? AND id=?').bind(owner,id).first()));
+    const {results:items}=await db.prepare(select+' WHERE owner=?'+sort).bind(owner).all();
+    const queue=admin?(await db.prepare(select+sort).bind().all()).results:[];
+    return reply({admin,enabled,items,queue})
+  }
+  if(id&&method==='DELETE'){
+    const result=await db.prepare('DELETE FROM course_requests WHERE owner=? AND id=?').bind(owner,id).run();
+    found(result.meta.changes);
+    return reply({deleted:true})
+  }
+  if(id&&method==='PATCH'){
+    if(!admin)throw new Invalid('Request not found.',404);
+    const data=await body(req,8192);
+    check(Object.keys(data).length===1&&['submitted','reviewing','planned','built'].includes(data.status),'Choose a review status.');
+    return reply(found(await db.prepare('UPDATE course_requests SET status=? WHERE id=? RETURNING '+requestFields)
+      .bind(data.status,id).first()))
+  }
+  if(id||method!=='POST')throw new Invalid('Unsupported action.',405);
+  if(!enabled)throw new Invalid('New requests are paused until a course reviewer is configured.',503);
+  const data=await body(req,8192);
+  check(Object.keys(data).every(k=>['title','area','note','consent'].includes(k)),'Send only the course name, general area, note and consent.');
+  check(data.consent===true,'Confirm that you want to share this request with the course manager.');
+  const title=suggestionText(data.title,100),area=suggestionText(data.area,100),note=suggestionText(data.note===undefined?'':data.note,400,false);
+  const fingerprint=await digest(JSON.stringify([title,area].map(s=>s.normalize('NFKC').toLowerCase())));
+  // Check the cap and reserve the owner-specific duplicate key in one write.
+  const inserted=await db.prepare('INSERT INTO course_requests(id,owner,fingerprint,title,area,note,created) '+
+    'SELECT ?,?,?,?,?,?,? WHERE (SELECT count(*) FROM course_requests WHERE owner=?)<20 '+
+    'ON CONFLICT(owner,fingerprint) DO NOTHING RETURNING '+requestFields)
+    .bind(crypto.randomUUID(),owner,fingerprint,title,area,note,Date.now(),owner).first();
+  if(inserted)return reply(inserted,201);
+  const duplicate=await db.prepare('SELECT 1 FROM course_requests WHERE owner=? AND fingerprint=?').bind(owner,fingerprint).first();
+  if(duplicate)throw new Invalid('You already requested this course in this area.',409);
+  throw new Invalid('You can keep up to 20 requests. Delete one before adding another.',429)
+}
+const summary='id,title,start,distance,elapsed,moving,gain,source,hr,power,cadence,temp,pointCount,timed,recorded,preview,setup,version';
 function unpack(r){
   if(!r)throw new Invalid('Record not found.',404);
+  if('recorded' in r)r.recorded=!!r.recorded;
   for(let k of ['preview','points','setup'])if(r[k]!=null)r[k]=JSON.parse(r[k]);
   return r
 }
-// Match the browser's Unicode comparison. Read only names and the cursor
-// in bounded pages using the (owner,id) index. SQLite lower() folds ASCII.
-async function hasSetupName(stmt,name){
-  const normalize=s=>s.trim().normalize('NFC').toLowerCase();
-  const target=normalize(name),limit=250;
+// The unique index protects new writes, including concurrent saves. Old rows
+// have no key until edited and may already contain equivalent names.
+async function legacyNameTaken(stmt,target,id){
+  const limit=250;
   let after='';
   while(true){
-    const {results}=await stmt('SELECT id,name FROM bikes WHERE owner=? AND id>? ORDER BY id LIMIT ?',after,limit).all();
-    if(results.some(row=>normalize(row.name)===target))return true;
+    const {results}=await stmt('SELECT id,name FROM bikes WHERE owner=? AND nameKey IS NULL AND id>? ORDER BY id LIMIT ?',after,limit).all();
+    if(results.some(row=>row.id!==id&&garageKey(row.name)===target))return true;
     if(results.length<limit)return false;
     after=results.at(-1).id
   }
+}
+async function saveBike(db,owner,stmt,id,x,name,config){
+  const normalized=garageKey(name);
+  const conflict=()=>{
+    if(!id&&x.restore===true)return reply({status:'duplicate'});
+    throw new Invalid('A setup already has this name. Choose a different name.',409)
+  };
+  if(await legacyNameTaken(stmt,normalized,id))return conflict();
+  if(!id){
+    const key=crypto.randomUUID();
+    const inserted=await stmt('INSERT INTO bikes(owner,id,name,nameKey,setup) VALUES (?,?,?,?,?) ON CONFLICT(owner,nameKey) DO NOTHING',
+      key,name,normalized,config).run();
+    return inserted.meta.changes?reply({id:key},201):conflict()
+  }
+  const version=num(x.version,1,1e10,true);
+  const row=await db.prepare('UPDATE OR IGNORE bikes SET name=?,nameKey=?,setup=?,version=version+1 WHERE owner=? AND id=? AND version=? RETURNING id,version')
+    .bind(name,normalized,config,owner,id,version).first();
+  if(row)return reply(row);
+  if(await stmt('SELECT id FROM bikes WHERE owner=? AND id=? AND version=?',id,version).first())return conflict();
+  throw new Invalid('Record missing or changed. Refresh before editing.',409)
 }
 async function libraryAPI(db,owner,req,url){
   const m=url.pathname.match(/^\/api\/(rides|bikes)(?:\/([a-f\d-]{36}))?$/);
@@ -171,50 +263,71 @@ async function libraryAPI(db,owner,req,url){
   const x=await body(req);
   if(id||bike){
     const name=str(bike?x.name:x.title,120,true),config=JSON.stringify(setup(x.setup));
-    if(!id){
-      const key=crypto.randomUUID();
-      if(x.restore===true){
-        if(await hasSetupName(stmt,name))return reply({status:'duplicate'});
-        const record=await db.prepare('INSERT INTO bikes(owner,id,name,setup) SELECT ?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM bikes WHERE owner=? AND lower(trim(name))=lower(trim(?)))').bind(owner,key,name,config,owner,name).run();
-        return record.meta.changes?reply({id:key},201):reply({status:'duplicate'})
-      }
-      await stmt('INSERT INTO bikes(owner,id,name,setup) VALUES (?,?,?,?)',key,name,config).run();return reply({id:key},201)
-    }
+    if(bike)return saveBike(db,owner,stmt,id,x,name,config);
     const version=num(x.version,1,1e10,true);
     let moving='',values=[];
-    if(!bike){
-      const prev=await stmt('SELECT source,elapsed FROM rides WHERE owner=? AND id=? AND version=?',id,version).first();
-      if(prev?.source==='Manual'){
-        const stops=JSON.parse(config).stops;
-        check((stops??0)*60<=prev.elapsed,'Time stopped cannot exceed elapsed time.');
-        moving='moving=?, ';values=[stops==null?null:prev.elapsed-stops*60]
-      }
+    const prev=await stmt('SELECT source,elapsed FROM rides WHERE owner=? AND id=? AND version=?',id,version).first();
+    if(prev?.source==='Manual'){
+      const stops=JSON.parse(config).stops;
+      check((stops??0)*60<=prev.elapsed,'Time stopped cannot exceed elapsed time.');
+      moving='moving=?, ';values=[stops==null?null:prev.elapsed-stops*60]
     }
-    const row=await db.prepare('UPDATE '+table+' SET '+(bike?'name':'title')+'=?, setup=?, '+moving+'version=version+1 WHERE owner=? AND id=? AND version=? RETURNING id,version').bind(name,config,...values,owner,id,version).first();
+    const row=await db.prepare('UPDATE rides SET title=?, setup=?, '+moving+'version=version+1 WHERE owner=? AND id=? AND version=? RETURNING id,version').bind(name,config,...values,owner,id,version).first();
     if(!row)throw new Invalid('Record missing or changed. Refresh before editing.',409);
     return reply(row)
   }
   check(Array.isArray(x.items)&&x.items.length>0&&x.items.length<=20,'Save up to 20 rides at a time.');
   const result=[];
   for(const item of x.items){
-    try{result.push(await insertRide(db,owner,validate(item),x.restore===true))}
+    try{result.push(await insertRide(db,owner,validate(item),x.restore===true,item.preset===true))}
     catch(e){if(e instanceof Invalid)result.push({status:'skipped',error:e.message});else throw e}
   }
   return reply({result},201)
 }
-async function insertRide(db,owner,r,restore=false){
+// Never replace a rider's own snapshot or mix equipment from different bikes.
+// A Garage import only supplies missing equipment. Conditions and notes stay put.
+const equipmentFields=['bike','tires','frontPsi','rearPsi','bikeKg','weightKg','kitKg','watts','crr','suspension','frontTravel','rearTravel'];
+function fillEquipment(previous,incoming){
+  const saved=JSON.parse(previous),values=JSON.parse(incoming);
+  const fields=equipmentFields.filter(k=>values[k]!=null);
+  let added=0;
+  if(!saved.bike)for(const key of fields){
+    if(saved[key]!=null)continue;
+    saved[key]=values[key];added++
+  }
+  return {setup:JSON.stringify(saved),equipment:!added?'skipped':added===fields.length?'applied':'partial'}
+}
+async function insertRide(db,owner,r,restore=false,preset=false){
   // A timed activity normally shares a start across exports. Allow nearby
   // starts only when both distance and duration agree within a tight band.
-  const fingerprint=await digest(JSON.stringify(r.start?[r.start,Math.round(r.distance/25),Math.round((r.elapsed||0)/15)]:[Math.round(r.distance),r.preview,r.elapsed,r.pointCount?null:r.title]));
+  // Preview move markers are for drawing only. Keep the coordinate-only
+  // fingerprint so reimporting a pre-migration course still finds the original.
+  const identity=r.start
+    ? [r.start,Math.round(r.distance/25),Math.round((r.elapsed||0)/15)]
+    : [Math.round(r.distance),JSON.stringify(JSON.parse(r.preview).map(([lat,lon])=>[lat,lon])),
+       r.elapsed,r.recorded?'recorded':r.pointCount?null:r.title];
+  const fingerprint=await digest(JSON.stringify(identity));
   const query=r.start?'(fingerprint=? OR (start BETWEEN ? AND ? AND ABS(distance-?)<=? AND (elapsed IS NULL OR ? IS NULL OR ABS(elapsed-?)<=?)))':'fingerprint=?';
   const iso=offset=>new Date(Date.parse(r.start)+offset).toISOString();
   const params=r.start?[fingerprint,iso(-60000),iso(60000),r.distance,Math.max(30,r.distance*.035),r.elapsed,r.elapsed,Math.max(45,r.elapsed*.04)]:[fingerprint];
-  let existing=await db.prepare('SELECT id,pointCount,timed,version FROM rides WHERE owner=? AND '+query+' ORDER BY timed DESC,pointCount DESC LIMIT 1').bind(owner,...params).first();
+  let existing=await db.prepare('SELECT id,pointCount,timed,recorded,setup,version FROM rides WHERE owner=? AND '+query+' ORDER BY timed DESC,pointCount DESC LIMIT 1').bind(owner,...params).first();
   if(existing){
     if(restore)return {id:existing.id,status:'duplicate'};
-    if((!existing.pointCount&&r.pointCount)||(r.timed&&!existing.timed)){
-      const updated=await db.prepare('UPDATE rides SET points=?,pointCount=?,preview=?,timed=?,source=?,distance=?,elapsed=COALESCE(?,elapsed),moving=COALESCE(?,moving),gain=COALESCE(?,gain),hr=COALESCE(?,hr),power=COALESCE(?,power),cadence=COALESCE(?,cadence),temp=COALESCE(?,temp),version=version+1 WHERE owner=? AND id=? AND version=?').bind(r.points,r.pointCount,r.preview,r.timed,r.source,r.distance,r.elapsed,r.moving,r.gain,r.hr,r.power,r.cadence,r.temp,owner,existing.id,existing.version).run();
-      if(updated.meta.changes)return {id:existing.id,status:'upgraded'}
+    const addTrack=(!existing.pointCount&&r.pointCount)||(r.timed&&!existing.timed);
+    const addClock=existing.recorded&&r.elapsed!=null;
+    if(addTrack||addClock){
+      const {setup,equipment}=fillEquipment(existing.setup,r.setup);
+      // A later summary can supply a clock without replacing the saved track
+      // or rescaling its distance. Never invent per-point times.
+      const track=addTrack?'points=?,pointCount=?,preview=?,timed=?,source=?,distance=?,':'';
+      const values=addTrack?[r.points,r.pointCount,r.preview,r.timed,r.source,r.distance]:[];
+      const updated=await db.prepare('UPDATE rides SET '+track+
+        'recorded=CASE WHEN COALESCE(?,elapsed) IS NULL THEN ? ELSE 0 END,setup=?,elapsed=COALESCE(?,elapsed),moving=COALESCE(?,moving),'+
+        'gain=COALESCE(?,gain),hr=COALESCE(?,hr),power=COALESCE(?,power),cadence=COALESCE(?,cadence),temp=COALESCE(?,temp),'+
+        'version=version+1 WHERE owner=? AND id=? AND version=?')
+        .bind(...values,r.elapsed,r.recorded,setup,r.elapsed,r.moving,r.gain,r.hr,r.power,r.cadence,r.temp,owner,existing.id,existing.version).run();
+      if(updated.meta.changes)return {id:existing.id,status:'upgraded',...(preset?{equipment}:{})};
+      return {status:'skipped',error:'This ride changed during import. Review it and retry.'}
     }
     return {id:existing.id,status:'duplicate'}
   }

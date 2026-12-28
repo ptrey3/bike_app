@@ -1,0 +1,66 @@
+.courseRequests{max-width:66rem;margin-inline:auto;overflow-wrap:anywhere}
+.courseRequests .sectionTitle{margin-bottom:1.45rem}
+.courseRequests h1{font-size:clamp(2.18rem,8.8vw,4.4rem)}
+.courseRequests .rq-empty{
+  display:flex;align-items:center;justify-content:space-between;gap:2rem;
+  padding:clamp(1.5rem,4.6vw,3.8rem);border:1px solid var(--line);border-radius:1.2rem;
+  background:radial-gradient(ellipse at 78% 62%,#23403766,transparent 53%),var(--card)
+}
+.courseRequests .rq-empty p{max-width:43ch;color:var(--muted)}
+.courseRequests .rq-empty .primary{margin-top:1rem}
+.courseRequests .rq-trail{display:block;width:39%;min-width:12rem;flex-shrink:0}
+.courseRequests .rq-switch{
+  display:flex;align-items:stretch;gap:clamp(.95rem,3vw,2rem);margin:-.4rem 0 1.5rem;
+  border-bottom:1px solid var(--line)
+}
+.courseRequests .rq-switch button{
+  display:inline-flex;align-items:center;justify-content:center;gap:.42rem;
+  min-height:48px;font-size:.94rem;font-weight:630;color:var(--muted);
+  border-bottom:3px solid transparent
+}
+.courseRequests .rq-switch span{
+  display:inline-block;padding:.1rem .42rem;font-size:.75rem;
+  border-radius:1rem;background:#304137
+}
+.courseRequests .rq-switch [aria-pressed="true"]{color:var(--lime);border-color:currentColor}
+.courseRequests .rq-switch button:hover,.courseRequests .rq-withdraw:hover{color:var(--lime)}
+.courseRequests .rq-help,.courseRequestForm .rq-help{color:var(--muted);font-size:.925rem;max-width:68ch}
+.courseRequests .rq-limit{color:#ffd48a;font-weight:570}
+.courseRequests ul{margin:1.45rem 0 0;padding:0;list-style:none;border-bottom:1px solid var(--line)}
+.courseRequests li{
+  display:flex;align-items:center;justify-content:space-between;gap:1.5rem;
+  padding:1.3rem 0;border-top:1px solid var(--line)
+}
+.courseRequests .rq-details{min-width:0;max-width:65ch}
+.courseRequests .rq-meta{color:var(--muted);font-size:.875rem;margin-top:.28rem}
+.courseRequests .rq-details p{font-size:.93rem;color:#d8e3df;margin:.58rem 0 0}
+.courseRequests .rq-review,.courseRequests .rq-actions{display:flex;flex-shrink:0;align-items:center;gap:1.35rem}
+.courseRequests .rq-review{gap:.65rem}
+.courseRequests .rq-review button{flex:none;white-space:nowrap}
+.courseRequests .rq-review select{min-width:9.5rem}
+.courseRequests .rq-withdraw{min-height:44px;font-size:.875rem;font-weight:570;color:var(--muted);text-decoration:underline;text-underline-offset:.25em}
+.courseRequests .rq-status{
+  display:inline-flex;align-items:center;gap:.54em;padding:.38em .82em;
+  border-radius:2rem;background:#263633;color:#d2e1db;font-weight:630;font-size:.82rem
+}
+.courseRequests .rq-status::before{content:"";width:.55em;height:.55em;border-radius:50%;background:currentColor}
+.courseRequests [data-stage="reviewing"]{background:#382f21;color:#ffd48a}
+.courseRequests [data-stage="planned"]{background:#1a3341;color:#a1daf8}
+.courseRequests [data-stage="built"]{background:#2c3e21;color:var(--lime)}
+.courseRequestForm{display:grid;gap:1rem;grid-template-columns:minmax(0,1fr)}
+.courseRequestForm .rq-consent{padding:1rem;border-radius:.8rem;background:#101b18;border:1px solid var(--line)}
+.courseRequestForm .rq-consent label{display:flex;flex-flow:row;align-items:flex-start;gap:.65rem;color:#f5f8f6;cursor:pointer}
+.courseRequestForm .rq-consent input{accent-color:var(--lime);width:1.15rem;height:1.15rem;flex:none;margin:.06em 0 0;cursor:pointer}
+.courseRequestForm .rq-consent .rq-help{margin:.55rem 0 0 1.8rem;font-size:.825rem}
+.courseRequestForm .primary{justify-self:start}
+@media(max-width:690px){
+  .courseRequests .rq-empty{display:block;padding:1.35rem}
+  .courseRequests .rq-trail{margin:1.2rem auto 0;width:min(80%,17rem)}
+  .courseRequests .rq-empty h2{max-width:14ch}
+  .courseRequests .rq-switch button{font-size:.87rem}
+  .courseRequests li{display:block;padding:1rem 0}
+  .courseRequests .rq-review,.courseRequests .rq-actions{justify-content:space-between;margin-top:.7rem}
+  .courseRequests .rq-review select{min-width:0}
+  .courseRequestForm .rq-consent{padding:.8rem}
+  .courseRequestForm .primary{justify-self:stretch}
+}

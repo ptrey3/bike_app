@@ -1,5 +1,7 @@
 # Running the standalone ride library
 
+For a private group on Cloudflare, see [Three friends and one course reviewer](docs/FRIENDS.md). It covers individual logins, first imports, the review queue and a deployment checklist.
+
 ## Local demo
 
 Use Node.js 24 and npm. The file importer tests also need Python 3 on PATH for a small XML adapter. Python is unnecessary for running the app. The package lock has no external dependencies.
@@ -11,7 +13,7 @@ Use Node.js 24 and npm. The file importer tests also need Python 3 on PATH for a
     npm run example
     npm start
 
-Open [127.0.0.1:4173](http://127.0.0.1:4173), choose **Sign in**, then choose **Rider A** or **Rider B**. Open My rides, import a synthetic fixture from .local, review the selection and save. Sign out from the account screen and choose the other rider to check separation. The demo binds to 127.0.0.1 only. Set PORT before starting to choose another port. Run npm run dev to rebuild and start after editing assets or templates.
+Open [127.0.0.1:4173](http://127.0.0.1:4173), choose **Sign in**, then choose **Rider A** or **Rider B**. Open **My rides** to enter the Journal, then use **Import files** to review and save a synthetic fixture from .local. Try **Course requests** as Rider B, then open the review queue as Rider A. Sign out from the account screen and choose the other rider to check separation. The demo binds to 127.0.0.1 only. Set PORT before starting to choose another port. Run npm run dev to rebuild and start after editing assets or templates.
 
 **Use synthetic data only.** Anyone with access to the computer can choose either demo rider. Demo identities and data persist in .local/demo.sqlite. Sessions live in memory and expire after 12 hours or on restart. Sign-out revokes the current session. Stop the server and move .local out of the working folder to start fresh. Keep the server on loopback and avoid tunnels or public proxies.
 
@@ -26,8 +28,8 @@ Both adapters discard incoming identity headers and forward an explicit allowlis
 The production entry point is host/worker.mjs. It expects a Cloudflare Worker custom domain, a Cloudflare Access self-hosted application covering the entire hostname, and a new D1 database. It contains no demo login. Use a separate, explicitly authorized deployment process. None of the npm scripts deploys or sends data to a cloud service.
 
 1. Set up the Access application and restrict its policy to the intended riders. Use personal user identities with an email claim. Access presents its own sign-in screen before requests reach the Worker.
-2. Copy wrangler.example.jsonc to wrangler.jsonc. Replace the example hostname in both routes and ACCESS_HOST, enter the team slug in ACCESS_TEAM and the application's 64-character audience tag in ACCESS_AUD. Set the database name and ID for the DB binding. Keep workers_dev and preview_urls disabled. Do not add an unprotected static asset binding.
-3. Use a separately installed Wrangler 4 CLI. Inspect the bundle without publishing with the command below. Review and apply the SQL files under drizzle through [D1 migrations](https://developers.cloudflare.com/d1/reference/migrations/) to the intended database before making the application available.
+2. Copy wrangler.example.jsonc to wrangler.jsonc. Replace the example hostname in both routes and ACCESS_HOST, enter the team slug in ACCESS_TEAM and the application's 64-character audience tag in ACCESS_AUD. Set the database name and ID for the DB binding. Use COURSE_ADMIN_EMAIL for the designated reviewer's verified address. Leaving this empty pauses submissions and the review queue. Riders retain access to their own existing requests and can withdraw them. Keep workers_dev and preview_urls disabled. Do not add an unprotected static asset binding.
+3. Use a separately installed Wrangler 4 CLI. Inspect the bundle without publishing with the command below. Review and apply the SQL files under drizzle through [D1 migrations](https://developers.cloudflare.com/d1/reference/migrations/) to the intended database. For an existing installation, back up D1 and apply pending migrations through [0003_recording_and_garage.sql](drizzle/0003_recording_and_garage.sql) before deploying this Worker. This preserves existing Garage entries and adds support for recordings with missing timing.
 
        wrangler deploy --dry-run --config wrangler.jsonc
 

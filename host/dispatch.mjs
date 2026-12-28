@@ -14,7 +14,7 @@ export function respond(body,status=200,extra={}){
 export function redirect(path,extra={}){
   return respond(null,303,{Location:path,...extra});
 }
-export async function dispatch(request,env,rider){
+export async function dispatch(request,env,rider,review={}){
   const path=new URL(request.url).pathname;
   const asset=loginFiles[path];
   if(asset&&['GET','HEAD'].includes(request.method)){
@@ -31,7 +31,7 @@ export async function dispatch(request,env,rider){
     clean.set('x-internal-rider-id',rider.id);
     clean.set('x-internal-rider-email',rider.email);
   }
-  const result=await fetchRide(new Request(request,{headers:clean}),{DB:env.DB},pages);
+  const result=await fetchRide(new Request(request,{headers:clean}),{DB:env.DB},pages,review);
   const out=new Headers(result.headers);
   for(const [name,value] of Object.entries(headers))out.set(name,value);
   if(path.endsWith('.svg')&&result.headers.get('Content-Type')?.startsWith('text/plain')&&result.ok)

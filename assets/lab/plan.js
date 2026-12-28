@@ -1,4 +1,5 @@
 import {mountTrip} from './trip.js';
+import {metres,trackSegments} from './track-gaps.js';
 // Experimental steady-state cycling scenarios. No targets, activity history or API inputs.
 const LB=2.20462262185, MILE=1609.344, MPH=0.44704, FT=3.280839895;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -28,35 +29,19 @@ export function normalizeSetup(input={}){
   }
   return result;
 }
-function metres(p,q){
-  const k=Math.PI/180;
-  if(!p||![p[0],p[1],q[0],q[1]].every(finite))return NaN;
-  const h=Math.sin((p[0]-q[0])*k/2)**2+
-    Math.cos(p[0]*k)*Math.cos(q[0]*k)*Math.sin((p[1]-q[1])*k/2)**2;
-  return 12742000*Math.asin(Math.sqrt(clamp(h,0,1)));
-}
 // A distance-uniform grid keeps stationary points and repeated samples out
-// of the grade weights. Unobserved endpoints are held at the nearest height.
-export function makeProfile(ride){
-  if(restricted(ride))throw new Error('Choose a local GPS file or Fullerton Loop.');
-  const points=ride?.points;
-  if(!Array.isArray(points)||points.length<2)throw new Error('This route needs at least two GPS points.');
+// of the grade weights. Interpolation and smoothing stay inside one segment.
+function profilePart(points,distances,{first,last},spacing){
   const alt=[],ds=[];
-  let d=0,prev,first=number(points[0]?.[4]),missing=0;
-  const useD=finite(first)&&points.every((p,i)=>finite(number(p?.[4]))&&(!i||p[4]>=Number(points[i-1][4])))&&Number(points.at(-1)[4])>first;
-  for(const p of points){
-    if(!Array.isArray(p))throw new Error('This route has unreadable coordinates.');
-    if(useD)d=Number(p[4])-first;
-    else if(prev)d+=metres(prev,p);
-    if(!finite(d))throw new Error('This route has unreadable coordinates.');
-    prev=p;
-    const e=number(p[2]);
+  const length=distances[last]-distances[first];
+  let missing=0;
+  for(let i=first;i<=last;i++){
+    const d=distances[i]-distances[first],e=number(points[i][2]);
     if(!finite(e)){missing++;continue}
     if(ds.at(-1)===d)continue;
     ds.push(d);alt.push(e);
   }
-  if(!(d>0))throw new Error('This route has no measurable distance.');
-  const flat=alt.length<2,n=Math.min(2200,Math.max(1,Math.ceil(d/30))),step=d/n;
+  const flat=alt.length<2,n=Math.max(1,Math.ceil(length/spacing)),step=length/n;
   let j=0;
   function height(x){
     if(flat)return 0;
@@ -72,8 +57,36 @@ export function makeProfile(ride){
     const rise=smooth[i]-smooth[i-1];
     grades.push(rise/step);climb+=Math.max(rise,0);
   }
-  const reported=number(ride.gain);
-  return {distance:d,grades,step,flat,partial:!flat&&missing>0,
+  return {grades,step,climb,flat,missing:missing>0};
+}
+export function makeProfile(ride){
+  if(restricted(ride))throw new Error('Choose a local GPS file or Fullerton Loop.');
+  const points=ride?.points;
+  if(!Array.isArray(points)||points.length<2)throw new Error('This route needs at least two GPS points.');
+  const first=number(points[0]?.[4]);
+  const useD=finite(first)&&points.every((p,i)=>finite(number(p?.[4]))&&(!i||p[4]>=Number(points[i-1][4])))&&Number(points.at(-1)[4])>first;
+  const distances=new Float64Array(points.length);
+  for(let i=0;i<points.length;i++){
+    if(!Array.isArray(points[i]))throw new Error('This route has unreadable coordinates.');
+    if(useD)distances[i]=Number(points[i][4])-first;
+    else if(i)distances[i]=distances[i-1]+metres(points[i-1],points[i]);
+    if(!finite(distances[i]))throw new Error('This route has unreadable coordinates.');
+  }
+  const d=distances.at(-1);
+  if(!(d>0))throw new Error('This route has no measurable distance.');
+  const sections=useD?trackSegments(points):[{first:0,last:points.length-1}];
+  const moving=sections.filter(({first,last})=>distances[last]>distances[first]);
+  // Reserve space for rounding each part up to a whole number of samples.
+  const spacing=Math.max(30,d/Math.max(1,2201-moving.length));
+  const grades=[],steps=[];
+  let climb=0,flat=true,missing=false;
+  for(const section of moving){
+    const part=profilePart(points,distances,section,spacing);
+    for(const grade of part.grades){grades.push(grade);steps.push(part.step)}
+    climb+=part.climb;flat&&=part.flat;missing||=part.missing||part.flat;
+  }
+  const reported=number(ride.gain),step=d/grades.length;
+  return {distance:d,grades,steps,step,flat,partial:!flat&&missing,gaps:sections.length-1,
     gain:flat?null:finite(reported)&&reported>=0?reported:climb,
     modeledGain:flat?null:climb,grid:step};
 }
@@ -96,14 +109,14 @@ export function speedForGrade(grade,setup){
 }
 function run(profile,s){
   let moving=0,capped=0;
-  for(const slope of profile.grades){
-    const v=solve(slope,s);
-    moving+=profile.step/v;
-    if(v>s.maxMph*MPH-.00001)capped++;
+  for(let i=0;i<profile.grades.length;i++){
+    const v=solve(profile.grades[i],s),length=profile.steps?.[i]??profile.step;
+    moving+=length/v;
+    if(v>s.maxMph*MPH-.00001)capped+=length;
   }
   const elapsed=moving+s.stops*60;
   return {moving,elapsed,mph:profile.distance/(moving*MPH),elapsedMph:profile.distance/(elapsed*MPH),
-    distance:profile.distance,gain:profile.gain,capped:capped/profile.grades.length};
+    distance:profile.distance,gain:profile.gain,capped:capped/profile.distance};
 }
 export function simulate(profile,setup){return run(profile,normalizeSetup(setup))}
 export function comparePlans(a,b){
@@ -147,7 +160,7 @@ const method=`<details class="plan-method">
   <summary>How the estimates work</summary>
   <p>These scenarios illustrate how equipment and conditions can affect a ride. Individual times will vary. The two starting setups use 155 W, a 170 lb rider, no extra gear, a 32 lb bike, calm air, four minutes stopped and a 20 mph modeling cap. Only rolling resistance changes.</p>
   <p>For each segment we balance steady power against gravity, rolling resistance and air drag. We assume 97% drivetrain efficiency, 1.20 kg/m³ air density and an initial effective drag area of 0.40 m². The wind setting applies along the entire route. Positive values resist motion. Negative values assist it.</p>
-  <p>We sample about every 30 m, up to 2,200 segments, then smooth neighboring elevations to reduce GPS noise. Climb uses the route’s supplied gain when available. Modeled grades may yield a different total. We add stop time after calculating moving speed. The speed cap is a placeholder for coasting and braking.</p>
+  <p>We sample about every 30 m, less often on long routes, and smooth nearby elevations within each GPS section. Climb uses the route’s supplied gain when available. Modeled grades may yield a different total. We add stop time after calculating moving speed. The speed cap is a placeholder for coasting and braking.</p>
   <p>Surface buttons set an illustrative coefficient of rolling resistance (Crr). A lower number means less drag. Tire names and pressures do not determine Crr here. Turns, traction, fatigue, acceleration and weather changes are omitted.</p>
   <p>The time ranges combine 10% higher power with 20% less rolling resistance at one end and 10% lower power with 20% more rolling resistance at the other. They illustrate sensitivity to assumptions, without assigning probabilities.</p>
   <p>Model references include <a href="https://pubmed.ncbi.nlm.nih.gov/28121252/" target="_blank" rel="noopener noreferrer">Martin et al. on road cycling power</a> and <a href="https://www.nasa.gov/aeronautics/aeronautics-stem/bga/drag-equation/" target="_blank" rel="noopener noreferrer">NASA’s drag equation</a>. The trail assumptions are illustrative.</p>
@@ -281,8 +294,10 @@ export function mountPlan(root,{rides=[],presets=[],loadRide,fullerton,goal,sele
     const warnings=[];
     for(const key of ['flat','partial']){
       const ids=a.map((v,i)=>v.profile[key]?'AB'[i]:'').filter(Boolean);
-      if(ids.length)warnings.push(key==='flat'?'Elevation unavailable for '+ids.join(' and ')+'. The model assumes flat terrain.':'The model fills elevation gaps in '+ids.join(' and ')+' from nearby heights.');
+      if(ids.length)warnings.push(key==='flat'?'Elevation unavailable for '+ids.join(' and ')+'. The model assumes flat terrain.':'Missing elevations in '+ids.join(' and ')+' use nearby heights or flat terrain where needed.');
     }
+    const gaps=a.map((v,i)=>v.profile.gaps?'AB'[i]:'').filter(Boolean).join(' and ');
+    if(gaps)warnings.push('GPS gaps in '+gaps+'. Only recorded sections count toward distance and riding time.');
     $('[data-quality]').textContent=warnings.join(' ');$('[data-quality]').hidden=warnings.length===0;
     const effects=sensitivity(a[1].profile,a[1].setup),max=Math.max(.1,...effects.map(e=>Math.abs(e.seconds)));
     $('[data-effects]').innerHTML=effects.map(({label,seconds})=>`<div class="plan-row">

@@ -1,5 +1,7 @@
+import {mountJournal,isCourse} from './journal.js';
+import {mountRequests,openCourseRequest} from './requests.js';
 import {mountGoals} from './goals.js';
-import {mountInsights} from './insights.js';
+import {mountInsights,eligible} from './insights.js';
 import {mountTransfer} from './transfer.js';
 import {api} from './session.js';
 import {mountPlan} from './plan.js';
@@ -16,14 +18,14 @@ const clock=s=>{
  const n=x=>String(x).padStart(2,'0');
  return Math.floor(s/3600)+':'+n(Math.floor(s/60)%60)+':'+n(s%60)
 }
-const date=r=>r.start?new Date(r.start).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):'Saved course';
+const date=r=>r.start?new Date(r.start).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):isCourse(r)?'Saved course':'Date unavailable';
 const rideName=r=>esc(r.title)+' · '+date(r);
 const value=(n,unit)=>n==null?'—':Math.round(n).toLocaleString('en-US')+' '+unit;
 const ascent=r=>value(r.gain!=null?r.gain*FT:null,'ft'), mph=r=>r.moving>0?r.distance/MI*3600/r.moving:null;
 const pace=r=>mph(r)==null?'—':mph(r).toFixed(1)+' mph',source=r=>r.pointCount?r.timed?r.source+' · GPS':r.source+' · Route':r.source+' · Summary';
 const plus='<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></svg>';
 const upload='<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4v12M7 9l5-5 5 5M3 14v4q0 2 2 2h14q2 0 2-2v-4"/></svg>';
-const actions='<button class="secondary" data-add>'+plus+'Log ride</button><button class="primary" data-import>'+upload+'Import rides</button>';
+const actions='<button class="secondary" data-add>'+plus+'Log ride</button><button class="primary" data-import>'+upload+'Import files</button>';
 const stats=a=>'<dl class="stats">'+a.map(([n,v])=>'<div><dt>'+esc(n)+'</dt><dd>'+esc(v)+'</dd></div>').join('')+'</dl>';
 const hero=(title,buttons='',over='')=>'<div class="sectionTitle"><div>'+(over?'<div class="over">'+esc(over)+'</div>':'')+'<h1>'+esc(title)+'</h1></div><div class="actions">'+buttons+'</div></div>';
 let cleanDialog,toast,rides=[],presets=[],email='';
@@ -43,8 +45,9 @@ const see=id=>location.assign(id?'/library?id='+encodeURIComponent(id):'/library
 const details=id=>api('rides/'+encodeURIComponent(id));
 const saveBatch=async (items,{restore=false}={})=>(await api('rides','POST',{items,restore})).result;
 function transfer(id){
- const el=open('Export & restore');
- cleanDialog=mountTransfer(el,{rides,presets,loadRide:details,api,saveBatch,selectedRideId:id,done:()=>location.reload()})
+ const garageOnly=route==='/garage';
+ const el=open(garageOnly?'Garage backup & restore':'Export & restore');
+ cleanDialog=mountTransfer(el,{garageOnly,rides,presets,loadRide:details,api,saveBatch,selectedRideId:id,done:()=>location.reload()})
 }
 async function list(key){
  const data=[];let page;
@@ -52,7 +55,7 @@ async function list(key){
  return data
 }
 function confirmation(x,bike){
- open(bike?'Delete setup?':'Delete ride?','<p>Remove <b>'+esc(bike?x.name:x.title)+'</b> from your library? '+(bike?'Previously saved ride snapshots stay the same.':'Its GPS samples, notes and personal settings will also be deleted.')+'</p><div class="actions"><button class="danger" id="deleteYes">Delete permanently</button><button class="secondary" id="cancel">Cancel</button></div>');
+ open(bike?'Delete setup?':isCourse(x)?'Delete course?':'Delete ride?','<p>Remove <b>'+esc(bike?x.name:x.title)+'</b> from your library? '+(bike?'Previously saved ride snapshots stay the same.':'Its GPS samples, notes and personal settings will also be deleted.')+'</p><div class="actions"><button class="danger" id="deleteYes">Delete permanently</button><button class="secondary" id="cancel">Cancel</button></div>');
  $('cancel').onclick=close;$('cancel').focus();$('deleteYes').onclick=async()=>{
    $('deleteYes').disabled=true;
    try{await api((bike?'bikes/':'rides/')+x.id+'?version='+x.version,'DELETE');location.assign(bike?'/garage':'/library')}
@@ -60,17 +63,18 @@ function confirmation(x,bike){
  }
 }
 function editor(r,bike=false,snapshot=null){
- const d=open(bike?r?'Edit setup':'New setup':r?'Ride setup & conditions':'Log a ride');
- edit(d,{r,bike,snapshot,presets,esc,api,saveBatch,done:id=>bike?location.assign('/garage'):see(id),remove:()=>confirmation(r,bike)})
+ const d=open(bike?r?'Edit setup':'New setup':r?isCourse(r)?'Edit course':'Edit ride':'Log a ride');
+ edit(d,{r,bike,rides,saved:r&&isCourse(r),snapshot,presets,esc,api,saveBatch,done:id=>bike?location.assign('/garage'):see(id),remove:()=>confirmation(r,bike)})
 }
 function importer(files){
- const d=open('Import rides');
- cleanDialog=mountImport(d,{files,saveBatch,done:see})
+ const d=open('Import rides & courses');
+ cleanDialog=mountImport(d,{files,saveBatch,done:see,presets})
 }
 $('me').onclick=()=>{
- open('My account','<p class="accountName">'+esc(email)+'</p><p>Your rides and setups belong to this signed-in account. Only your selected ride details and GPS samples are saved. Account exports and original files stay on this device.</p><p>Delete a ride or setup from its edit screen. Sign out when using a shared device.</p><a class="primary" target="_top" href="/logout">Sign out</a>')
+ open('My account','<p class="accountName">'+esc(email)+'</p><p>Your rides and setups belong to this signed-in account. Your journal and garage are private to your login in the app. A course request shares only the details you approve with the course reviewer. Original files stay on this device.</p><p>Delete a ride or setup from its edit screen. Sign out when using a shared device.</p><a class="primary" target="_top" href="/logout">Sign out</a>')
 };
-document.querySelector('nav a[href="'+route+'"]')?.setAttribute('aria-current','page');
+const navPath=['/journal','/requests'].includes(route)?'/library':route;
+document.querySelector('nav a[href="'+navPath+'"]')?.setAttribute('aria-current','page');
 document.addEventListener('click',e=>{
  const t=e.target.closest('button');if(!t)return;
  if(t.hasAttribute('data-transfer'))transfer(t.dataset.transfer||null);
@@ -82,37 +86,16 @@ function mini(points){
  if(!points.length)return '<div class="thumb emptyIcon"><svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.6"><circle cx="10" cy="26" r="7"/><circle cx="30" cy="26" r="7"/><path d="M10 26l7-11h9l-6 11H10m20 0-6-16h-4m-4 3 4 13M12 12h6"/></svg></div>';
  const ys=points.map(p=>-p[0]),xs=points.map(p=>p[1]*Math.cos(points[0][0]*Math.PI/180)),mid=a=>(Math.max(...a)+Math.min(...a))*.5;
  const x=mid(xs),y=mid(ys),scale=Math.min(70/(Math.max(...xs)-Math.min(...xs)||.00001),46/(Math.max(...ys)-Math.min(...ys)||.00001));
- const d=points.map((p,i)=>[(44+(xs[i]-x)*scale).toFixed(1),(31+(ys[i]-y)*scale).toFixed(1)].join(','));
+ const d=points.map((p,i)=>(i&&p[2]===1?'M':'')+[(44+(xs[i]-x)*scale).toFixed(1),(31+(ys[i]-y)*scale).toFixed(1)].join(','));
  return '<svg class="thumb" viewBox="0 0 88 62" aria-hidden="true"><path d="M'+d.join(' ')+'" fill="none" stroke="#d1fc46" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/><circle cx="'+d[0].split(',')[0]+'" cy="'+d[0].split(',')[1]+'" r="2.7" fill="white"/></svg>'
 }
 function history(){
- const completed=rides.filter(x=>x.elapsed>0),sum=k=>completed.reduce((n,r)=>n+(r[k]||0),0);
- main.innerHTML=hero('My rides',actions+'<button class="secondary" data-transfer>Export & restore</button>')+(!rides.length?
- '<section class="first"><div><div class="over">FULLERTON, CA</div><h2>Take the first lap</h2><p>Explore 11.05 miles of the Fullerton Loop. Add your own rides to keep a personal record of times, equipment and conditions.</p><a class="primary" href="/">Ride Fullerton</a></div></section><section class="intro"><div><h3>Bring your rides</h3><p>Choose a Strava or Garmin export, a FIT, GPX or TCX file, or a CSV summary. Review the rides before saving.</p><button class="secondary" data-import>Choose files</button></div><div><h3>Set up the bike</h3><p>Save tires, pressures and weight once. Each ride remembers the settings you used that day.</p><a class="secondary" href="/garage">Open garage</a></div><div><h3>Plan a lap</h3><p>Compare two setups on the same course and see how power, rolling resistance and wind affect your time.</p><a class="secondary" href="/plan">Try the planner</a></div></section>':
- '<div class="historySummary">'+stats([['Timed rides',completed.length],['Distance',mi(sum('distance'))+' mi'],['Elapsed',clock(sum('elapsed'))],['Climbing',completed.some(r=>r.gain!=null)?value(sum('gain')*FT,'ft'):'—']])+'<a class="trailLink" href="/"><span>Fullerton Loop</span>Ride the trail</a></div>'+
- '<div class="filters"><input id="search" type="search" placeholder="Search rides, bikes or notes" aria-label="Search rides, bikes or notes"><select aria-label="Type" id="type"><option value="">All activities</option><option value="timed">GPS replay</option><option value="summary">Summaries</option><option value="route">Saved courses</option></select><select aria-label="Sort rides" id="sort"><option>Newest</option><option>Oldest</option><option>Longest</option><option>Most climbing</option></select></div><p class="muted small" id="count"></p><div id="rows"></div><div id="more"></div>');
- if(!rides.length)return;
- $('count').insertAdjacentHTML('beforebegin','<a class="history-insights" href="/insights">See trends & repeat efforts ↗</a>');
- let limit=40;
- function update(){
-  const q=$('search').value.toLowerCase().trim(),type=$('type').value;
-  const data=rides.filter(r=>(!type||(type==='timed'?r.timed:type==='route'?r.pointCount&&!r.timed:!r.pointCount))&&
-    (!q||[r.title,r.source,date(r),r.start,...Object.values(r.setup)].join(' ').toLowerCase().includes(q)));
-  if($('sort').selectedIndex===1)data.reverse();
-  if($('sort').selectedIndex===2)data.sort((a,b)=>b.distance-a.distance);
-  if($('sort').selectedIndex===3)data.sort((a,b)=>(b.gain||0)-(a.gain||0));
-  $('count').textContent=data.length+' '+(data.length===1?'entry':'entries')+' · '+(q?'Search results':'Private library');
-  $('rows').innerHTML=data.slice(0,limit).map(r=>'<a class="rideRow" href="/library?id='+r.id+'">'+mini(r.preview)+'<div class="rideTitle"><strong>'+esc(r.title)+'</strong><small>'+date(r)+' · '+source(r)+'</small></div><span class="bikeName">'+esc(r.setup.bike||'')+'</span>'+stats([['Distance',mi(r.distance)+' mi'],['Elapsed',clock(r.elapsed)],['Ascent',ascent(r)]])+'</a>').join('')||'<p>No matching rides. Try another name or type.</p>';
-  $('more').innerHTML=data.length>limit?'<button class="secondary" id="loadMore">Show more rides</button>':'';
-  if($('loadMore'))$('loadMore').onclick=()=>{limit+=40;update()}
- }
- for(const id of ['search','type','sort'])$(id).oninput=()=>{limit=40;update()};
- update()
+ mountJournal(main,{rides,hero,stats,mini,esc,mi,clock,ascent,value,source,actions,FT})
 }
 function garage(){
- main.innerHTML=hero('Garage','<button class="primary" data-bike>'+plus+'New setup</button>')+'<p class="sub">Save the combinations you ride. Editing a preset keeps earlier rides intact.</p>'+
+ main.innerHTML=hero('Garage','<button class="secondary" data-transfer>Backup & restore</button><button class="primary" data-bike>'+plus+'New setup</button>')+'<p class="sub">Save the combinations you ride. Editing a preset keeps earlier rides intact.</p>'+
  (presets.length?'<div class="bikeGrid">'+presets.map((p,i)=>'<section class="card"><div class="over">SETUP '+String(i+1).padStart(2,'0')+'</div><h2>'+esc(p.name)+'</h2>'+setupRows(p.setup,esc)+'<div class="actions"><button class="secondary" data-edit="'+i+'">Edit setup</button><a class="secondary" href="/plan?preset='+p.id+'">Try in planner</a></div></section>').join('')+'</div>':
- '<section class="blank"><h2>What are you riding?</h2><p>Start with your bike and tires. Add pressures, rider weight or your usual power when you have them.</p><button class="primary" data-bike>Save a setup</button></section>');
+ '<section class="blank"><h2>What are you riding?</h2><p>Start with your bike and tires. Add pressures, rider weight or your usual power when you have them.</p><p>Already have a library backup? Restore just the setups from its JSON file.</p></section>');
  main.querySelectorAll('[data-edit]').forEach(button=>button.onclick=()=>editor(presets[+button.dataset.edit],true))
 }
 async function plan(){
@@ -127,24 +110,25 @@ async function plan(){
  const goal=await api('goal').catch(()=>null);
  mountPlan($('scenarios'),{fullerton,goal:goal?.seconds,rides:options,presets:list,loadRide:details,selectedRideId:selected,selectedPresetId:params.get('preset')||match?.id})
 }
-async function detail(){
+async function detail(requestsEnabled){
  const r=await details(selected);
  let matched=false;
  if(r.timed){try{libraryPace(r,course);matched=true}catch{}}
- const metrics=[['Distance',mi(r.distance)+' mi'],['Elapsed',clock(r.elapsed)],['Moving',clock(r.moving)],['Avg moving',pace(r)],['Ascent',ascent(r)]];
+ const saved=isCourse(r);
+ const metrics=saved?[['Distance',mi(r.distance)+' mi'],['Ascent',ascent(r)]]:[['Distance',mi(r.distance)+' mi'],['Elapsed',clock(r.elapsed)],['Moving',clock(r.moving)],['Avg moving',pace(r)],['Ascent',ascent(r)]];
  const sensors=[['Avg heart rate',r.hr,'bpm'],['Avg power',r.power,'W'],['Avg cadence',r.cadence,'rpm'],['Temperature',r.temp!=null?32+r.temp*1.8:null,'°F']].filter(a=>a[1]!=null);
  const config=setupRows(r.setup,esc);
- main.innerHTML='<a class="crumb" href="/library">All rides</a>'+hero(r.title,'<button class="primary" id="edit">Edit ride</button>',date(r)+' · '+source(r))+
+ main.innerHTML='<a class="crumb" href="/library'+(saved?'?view=courses':'')+'">Ride journal</a>'+hero(r.title,'<button class="primary" id="edit">Edit '+(saved?'course':'ride')+'</button>',date(r)+' · '+source(r))+
  '<section class="card summary">'+stats(metrics)+'</section><div class="detailGrid"><div>'+
  (matched?'<a class="fullerton" href="/?ride='+r.id+'"><span>Matched to Fullerton Loop</span><strong>Ride with this pace</strong></a><a class="secondary" href="/?against='+r.id+'">Use as ghost rider ↗</a>':'')+
  (r.pointCount?'<div id="replay"></div>':'<section class="card"><h3>Ride summary</h3><p>This entry has no GPS trace. Import the matching original activity to add a replay.</p></section>')+
  (sensors.length?'<section class="card"><h3>Sensors</h3>'+stats(sensors.map(([k,v,u])=>[k,value(v,u)]))+'</section>':'')+
  '<div class="actions">'+(r.elapsed?'<a class="secondary" href="/compare?id='+r.id+'">Compare rides</a>':'')+(r.pointCount?'<a class="secondary" href="/plan?id='+r.id+'">Plan this course</a>':'')+'</div>'+
- '<p class="muted small">'+(r.pointCount?(r.timed?'Playback uses recorded timing. ':'Untimed course preview. ')+(matched?'The 3D illustration follows the Fullerton trail. ':'The trace shows this course independently of the Fullerton illustration. '):'')+'Moving time and ascent may be estimated when absent from the export.</p></div>'+
- '<aside class="card"><h3>Setup & conditions</h3>'+(config||'<p>Record your equipment, effort and trail conditions for this ride.</p>')+'<div class="actions"><button class="secondary" id="adjust">'+(config?'Edit setup':'Add details')+'</button>'+(r.setup.bike?'<button class="secondary" id="remember">Save as preset</button>':'')+'</div></aside></div>';
+ '<p class="muted small">'+(r.pointCount?(r.timed?'Playback uses recorded timing. ':saved?'Untimed course preview. ':'GPS trace without per-point timing. ')+(matched?'The 3D illustration follows the Fullerton trail. ':'The trace shows this course independently of the Fullerton illustration. '):'')+'Moving time and ascent may be estimated when absent from the export.</p></div>'+
+ '<aside class="card"><h3>Setup & conditions</h3>'+(config||'<p>Record your equipment, effort and trail conditions for this ride.</p>')+'<div class="actions">'+(r.setup.bike?'<button class="secondary" id="remember">Save as preset</button>':'')+'</div></aside></div>';
  main.querySelector('.sectionTitle .actions').insertAdjacentHTML('beforeend','<button type="button" class="secondary" data-transfer="'+r.id+'">Export</button>');
  if(r.pointCount)mountReplay($('replay'),r);
- main.querySelector('aside').insertAdjacentHTML('beforeend','<p><a class="secondary" href="/insights?id='+r.id+'">Explore similar rides ↗</a></p>');
+ if(eligible(r))main.querySelector('aside').insertAdjacentHTML('beforeend','<p><a class="secondary" href="/insights?id='+r.id+'">Explore similar rides ↗</a></p>');
  if(matched){
    const current=libraryPace(r,course);
    const items=LoopGuide.splits(course,current,null);
@@ -152,7 +136,11 @@ async function detail(){
    const links=items.map(x=>'<a href="/?ride='+r.id+'#chapter='+(x.i+1)+'"><span>'+String(x.i+1).padStart(2,'0')+'</span><strong>'+esc(x.name)+'</strong><span>'+fmt(x.seconds)+'</span></a>');
    main.querySelector('aside').insertAdjacentHTML('beforeend','<details class="lapSplits"><summary>Fullerton splits · 24 chapters</summary><p class="small muted">Elapsed time includes stops. Gaps indicate an uncertain match. Select a chapter to replay.</p>'+links.join('')+'</details>')
  }
- $('adjust').onclick=$('edit').onclick=()=>editor(r);
+ if(!matched&&requestsEnabled){
+   main.querySelector('aside').insertAdjacentHTML('beforeend','<button type="button" class="journalLink" id="suggestCourse">Request a virtual course ↗</button>');
+   $('suggestCourse').onclick=()=>openCourseRequest({api,open,close,notify,title:r.setup?.course||''})
+ }
+ $('edit').onclick=()=>editor(r);
  if($('remember'))$('remember').onclick=()=>editor(null,true,r.setup)
 }
 function comparison(){
@@ -209,11 +197,13 @@ function comparison(){
 }
 async function init(){
  const me=await api('me');email=me.email;$('me').textContent=email.slice(0,1).toUpperCase();
+ if(route==='/requests'){document.title='Course requests · Fullerton Loop';return mountRequests(main,{api,open,close,notify})}
  [rides,presets]=await Promise.all([route==='/garage'?[]:list('rides'),list('bikes')]);
  if(route==='/insights'){
-   main.innerHTML='<div id="goals"></div><div id="historyInsights"></div>';
+   const blocked=selected&&!rides.some(r=>r.id===selected&&eligible(r));
+   main.innerHTML=(blocked?'':'<div id="goals"></div>')+'<div id="historyInsights"></div>';
    mountInsights($('historyInsights'),{rides,presets,selectedRideId:selected,loadRide:details});
-   await mountGoals($('goals'),{rides,loadRide:details,api,examples:!!document.querySelector('meta[name="examples-local"]')})
- }else if(route==='/garage')garage();else if(route==='/plan')await plan();else if(route==='/compare')comparison();else if(selected)await detail();else history()
+   if(!blocked)await mountGoals($('goals'),{rides,loadRide:details,api,examples:!!document.querySelector('meta[name="examples-local"]')})
+ }else if(route==='/garage')garage();else if(route==='/plan')await plan();else if(route==='/compare')comparison();else if(selected)await detail(me.requestsEnabled);else history()
 }
 init().catch(e=>{main.innerHTML='<h1>Unable to open this page</h1><p>'+esc(e.message)+'</p><a href="/library" class="primary">My rides</a>'});

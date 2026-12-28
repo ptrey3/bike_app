@@ -1,0 +1,48 @@
+.journalTabs,.journalTools{display:flex;align-items:center;gap:clamp(.7rem,3vw,2.2rem);flex-wrap:wrap}
+.journalTabs{border-bottom:1px solid var(--line);margin-bottom:1.45rem}
+.journalTabs a,.journalLink,.intro a{font-weight:610;color:var(--lime)}
+.journalTabs a{font-size:.95rem;line-height:1.4;padding:.75rem 0;border-bottom:3px solid transparent}
+.journalTabs a:not([aria-current]):not(:last-child){color:var(--muted)}
+.journalTabs a[aria-current]{border-bottom-color:var(--lime)}
+.journalTabs a:last-child,.journalTools [data-transfer]{margin-left:auto;font-size:.87rem}
+.journalTabs span{font-weight:450;font-size:.85em}
+.journalLink{padding:.5rem 0;font-size:.9rem;min-height:44px}
+.journalLink:hover,.journalTabs a:hover,.intro a:hover{text-decoration:underline}
+#journalTotals{flex:1;align-self:center}
+.journalTools{color:var(--muted);font-size:.88rem;margin-top:.5rem;gap:0 1rem}
+.journalFind{position:relative;margin-top:1.45rem}
+.journalFind input[type=search]{max-width:calc(100% - 7rem)}
+.journalFind summary{position:absolute;top:0;right:0;cursor:pointer;padding:.66rem;font-weight:600;line-height:1.45;min-height:44px}
+.journalFind summary:hover,.journalFind details[open] summary,#active{color:var(--lime)}
+.journalFilters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(12rem,100%),1fr));gap:.85rem;margin:1rem 0}
+.journalFilters label{min-width:0}
+.journalMonth{font-size:1.68rem;margin:1rem 0 .8rem}
+.rideTitle .journalGear{color:#daecd6}
+.rideTitle .journalNote{font-style:italic}
+.rideTitle strong{margin-top:.15rem;font-size:1.18rem}
+#rows .rideRow .stats div{width:auto}
+#rows .rideRow .stats{justify-content:flex-end;gap:.65rem clamp(.75rem,3vw,2.7rem)}
+#rows .rideRow .stats div{text-align:right}
+@media(max-width:790px){
+ #rows .rideRow .stats{justify-content:flex-start}
+ #rows .rideRow .stats div{text-align:left}
+ #rows .rideRow{grid-template-columns:64px minmax(0,1fr);gap:.7rem}
+ #rows .rideRow .thumb{width:64px;height:50px}
+ #rows .rideRow .stats{justify-content:space-between}
+ #rows .rideTitle small{font-size:.8rem}
+ .journalFilters{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .journalTabs{gap:.75rem}
+ .journalTabs a,.journalTabs a:last-child{font-size:clamp(.74rem,3.55vw,.92rem)}
+ .journalFind input[type=search]{max-width:calc(100% - 6rem)}
+ .journalFind summary{font-size:.9rem;padding:.75rem .25rem}
+ .journalTools{font-size:.8rem}
+}
+@media(max-width:370px){
+ .journalTabs{gap:.5rem}
+ .journalTabs span{display:none}
+ .journalTools [data-transfer],.journalTools .journalLink{font-size:.79rem}
+}
+@media(max-width:790px){
+ .journalTabs a:first-child{margin-right:.6rem}
+ .journalTabs span{padding-left:.2rem}
+}

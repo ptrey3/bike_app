@@ -10,7 +10,9 @@
   "vars": {
     "ACCESS_HOST": "rides.example.invalid",
     "ACCESS_TEAM": "",
-    "ACCESS_AUD": ""
+    "ACCESS_AUD": "",
+    // Set one verified Access email in private configuration only. Empty disables review.
+    "COURSE_ADMIN_EMAIL": ""
   },
   "d1_databases": [{
     "binding": "DB",
