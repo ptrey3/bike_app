@@ -226,7 +226,7 @@ function bindImport(){
   load.onclick=()=>picker.click();
   const apply=next=>{
     manualPace=true;
-    pace=next;guide.reference(null,next.activity||null);
+    pace=next;guide.reference(null,next.activity||null,{manual:true});
     const back=$('rideLibrary');
     back.href='/library';back.querySelector('span').textContent='My rides';back.setAttribute('aria-label','My rides');
     if(location.search)history.replaceState({},'',location.pathname);
@@ -400,9 +400,12 @@ $('expand').onclick=async()=>{
 document.addEventListener('fullscreenchange',syncFull);document.addEventListener('webkitfullscreenchange',syncFull);
 function cockpitView(){
   document.body.classList.toggle('clear');closeSpeed();
-  if(document.body.classList.contains('clear'))$('restoreControls').focus({preventScroll:true});
+  if(document.body.classList.contains('clear'))$('view').focus({preventScroll:true});
   else $('play').focus({preventScroll:true})
 }
+// Space still controls playback here. Tab reaches the visible buttons,
+// where Space and Enter retain the browser's normal activation behavior.
+$('view').tabIndex=-1;
 $('view').title='Tap to hide or show controls (H)';
 $('view').onclick=cockpitView;
 $('restoreControls').onclick=cockpitView;
