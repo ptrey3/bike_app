@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head><base href="/ride/"><meta name="viewer" content="__VIEWER__">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Fullerton Loop · Virtual Trail Ride</title>
+<meta name="description" content="Ride the Fullerton Loop in Orange County from the handlebars. Follow a mapped 11.05-mile course, scrub the elevation profile or jump to a landmark.">
+<meta name="theme-color" content="#172321">
+<link rel="icon" href="mark.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="ride" aria-label="Fullerton Loop virtual mountain bike ride">
+<canvas id="view" aria-label="Simulated view of the trail from a mountain bike"></canvas>
+<div id="bars"><img src="bars.svg" draggable="false" alt="">
+<button type="button" id="device" title="Bike computer · Choose a pace or load a ride" aria-label="Bike computer. Choose pace or load a ride">
+  <span class="bezel">
+    <span class="lcd">
+      <span class="unit"><span id="source">EST</span><i></i>MPH</span>
+      <span id="mph">0.0</span>
+      <span id="trip"><span id="computer">0.00</span> MI</span>
+    </span>
+  </span>
+</button></div>
+<div class="shade"></div>
+<header>
+  <div class="brand"><img src="mark.svg" alt=""><div>FULLERTON LOOP</div></div>
+  <div class="location"><i data-i="pin"></i>Fullerton, CA</div>
+  <nav>
+  <a class="glass rideLibrary" href="/library" aria-label="My rides" title="My rides, gear and planning"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16M4 9h16v11H4zM9 13h6"/></svg><span>My rides</span></a>
+  <button id="chapters" class="glass" aria-label="Chapters"><i data-i="list"></i><span>Chapters</span></button>
+  <button id="info" class="glass circle" aria-label="Ride information" title="Ride information"><i data-i="info"></i></button>
+  </nav>
+</header>
+<section id="player" aria-label="Ride player">
+  <div class="scene-details">
+    <button class="now" id="current" title="Current chapter and real ride footage">
+      <span class="eyebrow" id="stageLabel">Chapter 01 / 24</span>
+      <span id="heading">Juanita Cooke Trail</span>
+      <span class="stats"><span><i data-i="height"></i><b id="elevation"></b> ft</span><em></em><span><i data-i="grade"></i><b id="grade"></b> grade</span></span>
+    </button>
+    <button class="mapButton" id="minimap" title="Open course map" aria-label="Open course map">
+      <svg viewBox="0 0 560 438" id="routeSmall" aria-hidden="true"></svg>
+    </button>
+  </div>
+  <div class="timeline">
+    <svg id="profile" viewBox="0 0 1200 60" preserveAspectRatio="none" aria-hidden="true"></svg>
+    <div class="line"></div><div class="progress"></div><div class="markers"></div><div id="thumb"></div>
+    <input type="range" min="0" step="any" value="0" aria-label="Ride distance" id="seek">
+    <output id="tip" for="seek" hidden></output>
+  </div>
+  <div class="controls">
+    <button id="play" aria-label="Play" title="Play (Space)"><i data-i="play"></i></button>
+    <button id="prev" aria-label="Previous chapter" title="Previous chapter"><i data-i="prev"></i></button>
+    <button id="next" aria-label="Next chapter" title="Next chapter"><i data-i="next"></i></button>
+    <div class="distance"><strong id="miles">0.00</strong><span>/</span><span id="total">11.05 mi</span></div>
+    <div class="right">
+      <button aria-label="Playback speed" title="Playback speed" id="speed" aria-expanded="false">1×</button>
+      <div id="speeds" hidden></div>
+      <button id="sound" aria-label="Enable ride sounds" title="Enable ride sounds" aria-pressed="false"><i data-i="muted"></i></button>
+      <button id="expand" aria-label="Full screen" title="Full screen (F)"><i data-i="expand"></i></button>
+    </div>
+  </div>
+</section>
+<div id="loading" role="status">Preparing trail…</div>
+<dialog id="panel" aria-labelledby="panelTitle">
+  <div class="modalHead"><h2 id="panelTitle"></h2><button class="circle" id="close" aria-label="Close"><i data-i="close"></i></button></div>
+  <div id="panelContent"></div>
+</dialog>
+</main>
+<script src="route.js"></script><script src="heights.js"></script><script src="relief.js"></script><script src="course.js"></script><script src="basemap.js"></script><script src="contours.js"></script>
+<script src="three.min.js"></script><script src="art.js"></script><script src="fl3-buildings.js"></script><script src="fl3-homes.js"></script><script src="fl3-flora.js"></script><script src="vegetation.js"></script><script src="loop.js"></script><script src="shared.js"></script><script src="alignment.js"></script><script src="plants.js"></script><script src="trees.js"></script><script src="surfaces.js"></script><script src="vehicle.js"></script><script src="fallback.js"></script><script src="skyline.js"></script><script src="horizon.js"></script><script src="fl4-landmarks.js"></script><script src="trail.js"></script><script src="pace.js"></script><script src="activity.js"></script><script src="player.js"></script>
+<script type="module" src="/ride/saved.js"></script></body></html>

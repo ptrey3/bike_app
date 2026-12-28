@@ -19,7 +19,7 @@ npm start
 
 Open [the local demo](http://127.0.0.1:4173), click **Sign in**, then **Rider A**. The first launch creates SQLite tables from the SQL migrations. Use synthetic files only. Anyone at this computer can choose either local rider. Never expose or forward the local server to a network.
 
-1. Open **My rides** and select **Import rides**. Add `.local/sample.gpx` for a simulated Fullerton lap or the two ZIP files and FIT file in [tests/fixtures](tests/fixtures) for four more rides. In a Mac file picker, Command + Shift + G opens the path field.
+1. Open **My rides** and select **Import rides**. Add `.local/sample.gpx` for a simulated Fullerton lap or the two ZIP files and FIT file generated alongside it in `.local/` for four more rides. In a Mac file picker, Command + Shift + G opens the path field.
 2. Review the cycling entries, confirm the save and open the synthetic Fullerton ride. **Ride with this pace** puts its timing on the handlebars. The speed stays in ride time even when playback runs at 16×. Other routes replay on their own trace. Summaries have no invented GPS.
 3. Save a setup in **Garage**, then load it from **Edit ride**. Add tire pressure, rider weight, bike weight, equipment, water, conditions or a custom field. Changing a preset later leaves the saved ride intact.
 4. **Compare** puts rides side by side. Effort, weather, route and traffic can confound equipment differences. Try **Plan this course**, copy A to B, and change one assumption. Compare moving time and elapsed time separately.

@@ -1,0 +1,21 @@
+{
+  "name": "fullerton-loop",
+  "main": "host/worker.mjs",
+  "compatibility_date": "2026-05-15",
+  "workers_dev": false,
+  "preview_urls": false,
+  "build": { "command": "npm run build" },
+  // Configure Access for the entire custom hostname before enabling this route.
+  "routes": [{ "pattern": "rides.example.invalid", "custom_domain": true }],
+  "vars": {
+    "ACCESS_HOST": "rides.example.invalid",
+    "ACCESS_TEAM": "",
+    "ACCESS_AUD": ""
+  },
+  "d1_databases": [{
+    "binding": "DB",
+    "database_name": "fullerton-loop",
+    "database_id": "",
+    "migrations_dir": "drizzle"
+  }]
+}
