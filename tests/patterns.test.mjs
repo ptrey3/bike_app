@@ -152,3 +152,15 @@ test('fractional goal gaps and displayed elapsed times agree with the exact hit 
     dispose()
   }
 });
+
+test('only exact medians tie, including times within one second',()=>{
+  const bikes=b=>analyzePatterns([...group([3450,3600.1,3760],{bike:'Blue'}),
+    ...group([3500,b,3800],{bike:'Gold'})]).models.bike;
+  assert.deepEqual(bikes(3600.4).leaders.map(g=>g.label),['Blue']);
+  assert.deepEqual(bikes(3600.1).leaders.map(g=>g.label).sort(),['Blue','Gold']);
+  const cells={'[data-count]':{},'[data-report]':{},'[data-explorer]':{},'.lp-explore':{open:false}};
+  const node={firstElementChild:{querySelector:s=>cells[s],addEventListener(){},removeEventListener(){}}};
+  const dispose=mountPatterns(node,{laps:group([3450,3600.1,3760])});
+  assert.match(node.innerHTML,/unrounded medians are equal/);
+  dispose()
+});

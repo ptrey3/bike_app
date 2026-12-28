@@ -257,7 +257,7 @@ function groupsTable(model,goal){
 function finding(model){
   if(!model.leaders.length)return 'A comparison needs two groups of at least three laps each.';
   const [a,b]=model.groups;
-  if(model.leaders.length>1)return 'The lowest medians tie to the nearest second.';
+  if(model.leaders.length>1)return 'The lowest medians are exactly equal.';
   const overlap=a.q3>=b.q1?' Their middle ranges overlap.':'';
   const difference=b.median-a.median;
   return text(a.label)+' has a '+(difference<1?'&lt;1s':clock(difference))+' lower median than '+text(b.label)+'.'+overlap
@@ -322,7 +322,7 @@ function overview(report){
     '<details class="lp-explore"><summary>Compare equipment, starts and conditions</summary><div data-explorer></div></details>'
 }
 const how='<details class="lp-method"><summary>How to read the patterns</summary>'+
-  '<p>Only complete laps checked above are included. Each comparison uses laps with that field recorded. A lowest median needs at least three laps in each of two groups. A single fastest ride can come from any group. Medians tied to the nearest second share the lead.</p>'+
+  '<p>Only complete laps checked above are included. Each comparison uses laps with that field recorded. A lowest median needs at least three laps in each of two groups. A single fastest ride can come from any group. Groups share the lead only when their unrounded medians are equal.</p>'+
   '<p>The middle 50% runs from the 25th to 75th percentiles, interpolated between laps. Goal gaps compare median elapsed time with your saved goal. The fraction counts individual laps at or under that goal, including older rides.</p>'+
   '<p>Start windows use full timestamps converted to Fullerton time, including daylight saving. Windows last three hours. The end belongs to the next window. Pressure pairs are front then rear. Total weight requires rider, bike and gear. Temperature uses the saved setup first, then recorded temperature. Each band excludes its upper endpoint.</p>'+
   '<p>Similar laps share the displayed fields. We look for the same effort rating with shared gear or start windows. If recorded power varies across 25 W bands we separate those bands. Laps without effort scores can also match on power. When comparing effort or power we hold equipment or start window in common. Among equally detailed matches we favor the largest second group, then the most laps.</p>'+
