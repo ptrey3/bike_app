@@ -11,12 +11,12 @@ const base = {
 function reply(value,code=200,type='application/json'){
   return new Response(type==='application/json'?JSON.stringify(value):value,{status:code,headers:{...base,'Content-Type':type+'; charset=utf-8'}})
 }
-export async function fetchRide(req, env, pages){
+export async function fetchRide(req, env, pages, courseAdmin=false){
   const url=new URL(req.url), path=url.pathname, api=path.startsWith('/api/');
   const user=req.headers.get('x-internal-rider-id'),email=req.headers.get('x-internal-rider-email');
   const signed=!!user?.trim() && !!email?.trim() && !user.includes(',') && !email.includes(',');
   const target=path.replace(/\/$/,'');
-  const section=['/library','/garage','/compare','/plan','/insights'].includes(target);
+  const section=['/library','/garage','/compare','/plan','/insights','/journal','/requests'].includes(target);
   if(section && path!==target)return new Response(null,{status:302,headers:{...base,Location:target+url.search}});
   const gate=section?pages.login.replace('return_to=%2F','return_to='+encodeURIComponent(target)):pages.login;
   if(!signed)return api?reply({error:'Sign in required.'},401):reply(gate,200,'text/html');
@@ -25,7 +25,7 @@ export async function fetchRide(req, env, pages){
   if(typeof asset==='string')return reply(asset,200,path.endsWith('.js')?'text/javascript':path.endsWith('.css')?'text/css':path.endsWith('.svg')?'image/svg+xml':'text/plain');
   const viewer=await digest(user);
   if(!api){
-    const page=path==='/'?pages.ride:['/library','/garage','/compare','/plan','/insights'].includes(path)?pages.library:null;
+    const page=path==='/'?pages.ride:section?pages.library:null;
     return page?reply(page.replace('__VIEWER__',viewer),200,'text/html'):reply('Page not found.',404,'text/plain')
   }
   try{
@@ -33,6 +33,8 @@ export async function fetchRide(req, env, pages){
     if(req.method!=='GET'&&req.headers.get('Origin')!==url.origin)return reply({error:'Reload to continue.'},403);
     if(path==='/api/me'&&req.method==='GET')return reply({email});
     if(path==='/api/goal')return await goalAPI(env.DB,user,req);
+    if(path==='/api/requests'||path.startsWith('/api/requests/'))
+      return await requestsAPI(env.DB,user,req,path,courseAdmin===true);
     return await libraryAPI(env.DB, user, req, url)
   }catch(error){
     if(error instanceof Invalid)return reply({error:error.message},error.code);
@@ -99,9 +101,8 @@ function validate(v){
   if(!config.bike&&v.bike)config.bike=str(v.bike);
   return {title,start,distance,elapsed,moving:source==='Manual'?(config.stops!=null?elapsed-config.stops*60:null):moving,gain:num(v.gain,0,1e6),source,hr:num(v.hr,15,255),power:num(v.power,0,5000),cadence:num(v.cadence,0,300),temp:num(v.temp,-80,80),pointCount:trace.length,timed:timed?1:0,preview:JSON.stringify(preview),setup:JSON.stringify(config),points:JSON.stringify(trace)}
 }
-async function body(req){
+async function body(req,max=1500000){
   check(req.headers.get('Content-Type')?.split(';')[0].toLowerCase()==='application/json','Only JSON is accepted.');
-  const max=1500000;
   if(!req.body||Number(req.headers.get('Content-Length'))>max)throw new Invalid('Choose a smaller selection.',413);
   const reader=req.body.getReader(),decoder=new TextDecoder();
   let data='',size=0;
@@ -128,6 +129,58 @@ async function goalAPI(db,owner,req){
   await db.prepare('INSERT INTO rider_goals(owner,seconds) VALUES (?,?) ON CONFLICT(owner) DO UPDATE SET seconds=excluded.seconds')
     .bind(owner,seconds).run();
   return reply({seconds})
+}
+// Only these fields can cross the owner boundary. The opaque request ID
+// identifies a suggestion, never a rider, ride, journal entry or equipment.
+const requestFields='id,title,area,note,created,status';
+function suggestionText(value,limit,required=true){
+  check(typeof value==='string'&&!/[\p{Cs}]/u.test(value),'Enter plain text for each field.');
+  const text=str(value.normalize('NFC').replace(/\p{Cf}/gu,''),limit,required).replace(/\s+/g,' ');
+  // Guard against common accidental pastes. Free text is not anonymized.
+  const link=/@|:\/\/|\b(?:www\.|mailto:|geo:)|(?:^|\s)(?:[a-z0-9-]+\.)+[a-z]{2,}\b/i;
+  const coordinates=/\d{1,3}\.\d+\s*°?\s*[NS]?\s*[,;/\s]\s*[-+]?\d{1,3}\.\d+/i;
+  check(!link.test(text)&&!coordinates.test(text),'Leave out contact details, links and exact coordinates.');
+  return text
+}
+async function requestsAPI(db,owner,req,path,admin){
+  const match=path.match(/^\/api\/requests(?:\/([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}))?$/);
+  if(!match)throw new Invalid('Request not found.',404);
+  const id=match[1],method=req.method;
+  const found=row=>{if(!row)throw new Invalid('Request not found.',404);return row};
+  const select='SELECT '+requestFields+' FROM course_requests',sort=' ORDER BY created DESC,id';
+  if(method==='GET'){
+    if(id)return reply(found(await db.prepare(select+' WHERE owner=? AND id=?').bind(owner,id).first()));
+    const {results:items}=await db.prepare(select+' WHERE owner=?'+sort).bind(owner).all();
+    const queue=admin?(await db.prepare(select+sort).bind().all()).results:[];
+    return reply({admin,items,queue})
+  }
+  if(id&&method==='DELETE'){
+    const result=await db.prepare('DELETE FROM course_requests WHERE owner=? AND id=?').bind(owner,id).run();
+    found(result.meta.changes);
+    return reply({deleted:true})
+  }
+  if(id&&method==='PATCH'){
+    if(!admin)throw new Invalid('Request not found.',404);
+    const data=await body(req,8192);
+    check(Object.keys(data).length===1&&['submitted','reviewing','planned','built'].includes(data.status),'Choose a review status.');
+    return reply(found(await db.prepare('UPDATE course_requests SET status=? WHERE id=? RETURNING '+requestFields)
+      .bind(data.status,id).first()))
+  }
+  if(id||method!=='POST')throw new Invalid('Unsupported action.',405);
+  const data=await body(req,8192);
+  check(Object.keys(data).every(k=>['title','area','note','consent'].includes(k)),'Send only the course name, general area, note and consent.');
+  check(data.consent===true,'Confirm that you want to share this request with the course manager.');
+  const title=suggestionText(data.title,100),area=suggestionText(data.area,100),note=suggestionText(data.note===undefined?'':data.note,400,false);
+  const fingerprint=await digest(JSON.stringify([title,area].map(s=>s.normalize('NFKC').toLowerCase())));
+  // Check the cap and reserve the owner-specific duplicate key in one write.
+  const inserted=await db.prepare('INSERT INTO course_requests(id,owner,fingerprint,title,area,note,created) '+
+    'SELECT ?,?,?,?,?,?,? WHERE (SELECT count(*) FROM course_requests WHERE owner=?)<20 '+
+    'ON CONFLICT(owner,fingerprint) DO NOTHING RETURNING '+requestFields)
+    .bind(crypto.randomUUID(),owner,fingerprint,title,area,note,Date.now(),owner).first();
+  if(inserted)return reply(inserted,201);
+  const duplicate=await db.prepare('SELECT 1 FROM course_requests WHERE owner=? AND fingerprint=?').bind(owner,fingerprint).first();
+  if(duplicate)throw new Invalid('You already requested this course in this area.',409);
+  throw new Invalid('You can keep up to 20 requests. Delete one before adding another.',429)
 }
 const summary='id,title,start,distance,elapsed,moving,gain,source,hr,power,cadence,temp,pointCount,timed,preview,setup,version';
 function unpack(r){

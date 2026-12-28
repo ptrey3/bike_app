@@ -18,7 +18,7 @@ const round = n => Math.round(n * 1000) / 1000;
 const between = (a,b) => round((b-a)/1000);
 function classify(v) {
   const kind = String(v ?? '').toLowerCase().replace(/[^a-z0-9]/g,'');
-  if (!kind || /^(other|generic|unknown|0|activity|training|workout|multisport)$/.test(kind)) return null;
+  if (!kind || /^(other|generic|unknown|0|activity|training|workout|multisport|course|route|track)$/.test(kind)) return null;
   if (/^(run|running|walker|walk|hike|swim|indoorrowing|horse|motor|ski|skate|paddle|snow|roller|yoga|trailrun|trailrunning)/.test(kind)) return false;
   return /cycling|bike|bik(e)?ing|bicycle|mtb|ride$|cyclocross|velodrome|velomobile|handcycle|gravel|spinning|^e?bmx$|^road$/.test(kind);
 }
@@ -142,6 +142,25 @@ function build(o,samples) {
   return ride;
 }
 
+// Route planners can add target times, virtual-partner data or placeholder
+// timestamps. A course carries geometry only, even if the file looks timed.
+function course({source,title,cycling,distance},samples) {
+  const geometry=[];
+  let hasDistance=false;
+  for(const {lat,lon,e,m,split} of samples){
+    if(lat==null&&lon==null)continue;
+    geometry.push({lat,lon,e,m,split});
+    if(m>0)hasDistance=true;
+  }
+  check(geometry.length>=2,'Course needs a GPS track with at least two positions.');
+  // Some TCX writers fill every DistanceMeters with zero. In that case use
+  // GPS steps, just as for files without any odometer field.
+  if(!hasDistance)for(const p of geometry)p.m=null;
+  const ride=build({source,title,cycling,distance},geometry);
+  check(ride.points,'Course has no measurable track.');
+  return ride;
+}
+
 // XML: read named elements only. No link, creator, description or device data.
 function* kids(n,key){if(n)for(const x of n.children)if(x.localName===key)yield x}
 const child=(n,key)=>kids(n,key).next().value;
@@ -176,36 +195,51 @@ function gpx(node) {
     for(const p of kids(seg,route?'rtept':'trkpt')){
       const lat=num(p.getAttribute('lat')),lon=num(p.getAttribute('lon'));
       check(lat!=null&&lon!=null,'Missing GPS coordinates.');
-      samples.push({lat,lon,e:num(val(p,'ele')),t:stamp(val(p,'time')),split,...sensors(p)});
+      check(samples.length<MAX_POINTS,'Too many GPX measurements.');
+      const point={lat,lon,e:num(val(p,'ele')),split};
+      if(!route)Object.assign(point,{t:stamp(val(p,'time'))},sensors(p));
+      samples.push(point);
       split=false;
     }
   }
   check(samples.length>=2,'GPX track needs at least two points.');
-  return build({source:'GPX',title:val(node,'name'),cycling},samples);
+  const meta={source:'GPX',title:val(node,'name'),cycling};
+  if(route||!samples.some(p=>p.t!=null))return course(meta,samples);
+  return build(meta,samples);
 }
 function tcx(node) {
   const cycling=classify(node.getAttribute('Sport'));
   if(cycling===false)throw new Skip('Non-cycling activity.');
-  const course=node.localName==='Course',samples=[];
+  const planned=node.localName==='Course',samples=[];
   let total=0,clock=0,start=null;
-  for(const lap of course?[node]:kids(node,'Lap')){
-    total+=num(val(lap,'DistanceMeters'))??0;
-    clock+=num(val(lap,'TotalTimeSeconds'))??0;
-    start??=stamp(lap.getAttribute('StartTime'));
+  for(const lap of planned?[node]:kids(node,'Lap')){
+    if(!planned){
+      total+=num(val(lap,'DistanceMeters'))??0;
+      clock+=num(val(lap,'TotalTimeSeconds'))??0;
+      start??=stamp(lap.getAttribute('StartTime'));
+    }
     for(const track of kids(lap,'Track')){
       let split=true;
       for(const p of kids(track,'Trackpoint')){
         const pos=child(p,'Position');
         const lat=num(val(pos,'LatitudeDegrees')),lon=num(val(pos,'LongitudeDegrees'));
         if(pos)check(lat!=null&&lon!=null,'Missing TCX coordinates.');
-        samples.push({lat,lon,m:num(val(p,'DistanceMeters')),e:num(val(p,'AltitudeMeters')),
-          t:stamp(val(p,'Time')),hr:num(val(child(p,'HeartRateBpm'),'Value')),
-          cadence:num(val(p,'Cadence')),split,...sensors(p)});
+        check(samples.length<MAX_POINTS,'Too many TCX measurements.');
+        const point={lat,lon,m:num(val(p,'DistanceMeters')),e:num(val(p,'AltitudeMeters')),split};
+        if(!planned)Object.assign(point,{t:stamp(val(p,'Time')),hr:num(val(child(p,'HeartRateBpm'),'Value')),
+          cadence:num(val(p,'Cadence'))},sensors(p));
+        samples.push(point);
         if(pos)split=false;
       }
     }
   }
-  return build({source:'TCX',title:val(node,'Name'),cycling,start,distance:total,elapsed:clock||null},samples);
+  const meta={source:'TCX',title:val(node,'Name'),cycling};
+  if(planned){
+    const distances=Array.from(kids(node,'Lap'),lap=>num(val(lap,'DistanceMeters')));
+    if(distances.length&&distances.every(d=>d>0))meta.distance=distances.reduce((a,b)=>a+b,0);
+    return course(meta,samples);
+  }
+  return build({...meta,start,distance:total,elapsed:clock||null},samples);
 }
 function* xml(text,file) {
   check(!/\0|<!\s*(?:DOCTYPE|ENTITY)|<\?(?!xml\s)/i.test(text),'External XML declarations are not supported.');
@@ -249,7 +283,7 @@ function* fit(bytes,file) {
   }
   check(crc===0,'FIT file failed its integrity check.');
   const defs=[],sessions=[],samples=[];
-  let pos=h,prevTime,sport,title,n=0;
+  let pos=h,prevTime,sport,title,fileType,courseMessage=false,n=0;
   while(pos<end) {
     check(++n<500000,'Too many FIT messages.');
     const head=bytes[pos++],compressed=!!(head&128);
@@ -292,9 +326,12 @@ function* fit(bytes,file) {
     pos+=extra;
     check(pos<=end);
     prevTime=v[253]??prevTime;
-    if(kind===0&&v[0]!=null&&![4,6].includes(v[0]))throw new Skip('FIT file is not an activity or course.');
+    if(kind===0&&v[0]!=null){
+      if(![4,6].includes(v[0]))throw new Skip('FIT file is not an activity or course.');
+      fileType=v[0];
+    }
     if(kind===12)sport=v[0];
-    if(kind===31)sport=v[4];
+    if(kind===31){courseMessage=true;sport=v[4]??sport}
     if(kind===18){
       check(sessions.length<500,'Too many FIT sessions.');
       sessions.push({sport:v[5],start:fitDate(v[2]),endTime:fitDate(v[253]),
@@ -309,12 +346,19 @@ function* fit(bytes,file) {
         hr:v[3],cadence:v[4],power:v[7],temp:v[13]});
     }
   }
+  const cyclingSport=type=>type==null||type===0?null:[2,21].includes(type);
+  if(fileType===6||(!fileType&&courseMessage)){
+    const cycling=cyclingSport(sport??sessions[0]?.sport);
+    if(cycling===false)throw new Skip('Non-cycling activity.');
+    yield {ride:course({source:'FIT',title,cycling},samples)};
+    return;
+  }
   if(!sessions.length)sessions.push({});
   sessions.sort((a,b)=>(a.start??0)-(b.start??0));
   let i=0;
   for(let j=0;j<sessions.length;j++){
     const s=sessions[j],type=s.sport??sport;
-    const cycling=type==null||type===0?null:[2,21].includes(type);
+    const cycling=cyclingSport(type);
     const next=sessions[j+1]?.start;
     const lower=s.start??-Infinity,upper=s.endTime??(s.elapsed!=null&&s.start!=null?s.start+s.elapsed*1000:Infinity);
     let pts=samples;
@@ -382,10 +426,10 @@ function* csv(text,file,options){
     try {
       const cycling=classify(field('activitytype','sporttype','sport','type'));
       if(cycling===false)throw new Skip('Non-cycling activity.');
-      const s=field('distance','distancekm','distancemi','distancemiles','distancekilometers');
+      const s=field('distance','distancekm','distancemi','distancemiles','distancekilometers','distancekilometres');
       const m=metric(raw('distance')||field('distancem','distancemeters','distancemetres'));
       const miles=header.includes('distancemi')||header.includes('distancemiles')||/mi$/i.test(s)||
-        (imperial&&!header.includes('distancekm')&&!/km$/i.test(s));
+        (imperial&&!header.some(k=>/^distance(km|kilometers|kilometres)$/.test(k))&&!/km$/i.test(s));
       const distance=m??(metric(s)==null?null:metric(s)*(miles?1609.344:1000));
       check(distance!=null,'Invalid CSV distance.');
       const ts=field('activitydate','startdate','starttime','date','start','startdateutc');
@@ -536,7 +580,10 @@ async function* group(entries,ctx,depth){
         const records=type==='fit'?fit(bytes,file):xml(textDecoder.decode(bytes),file);
         const metadata=matched.get(key);
         for(const out of records){
-          if(metadata?.ride&&pending.has(metadata)&&(out.ride||out.skipped)){
+          // A matching basename cannot establish that a planned route was
+          // ridden. Keep the activity summary independent of the course.
+          const planned=out.ride?.points&&!out.ride.elapsed;
+          if(!planned&&metadata?.ride&&pending.has(metadata)&&(out.ride||out.skipped)){
             pending.delete(metadata);matched.delete(key);
             if(out.ride)out.ride=merge(out.ride,metadata.ride);
           }

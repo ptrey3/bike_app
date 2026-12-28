@@ -18,11 +18,11 @@ function token(body={},header={}){
   const s=encoded({alg:'RS256',kid:'fixture',...header})+'.'+encoded({...claims,...body});
   return s+'.'+sign('RSA-SHA256',Buffer.from(s),privateKey).toString('base64url');
 }
-function makeWorker(){
-  const worker=createWorker(async url=>{
+function makeWorker(fetchKeys){
+  const worker=createWorker(fetchKeys??(async url=>{
     assert.equal(url,claims.iss+'/cdn-cgi/access/certs');
     return Response.json({keys:[jwk]});
-  });
+  }));
   return (path,assertion,env=config,headers={})=>worker.fetch(new Request('https://'+config.ACCESS_HOST+path,
     {headers:{...forged,...headers,...(assertion?{'Cf-Access-Jwt-Assertion':assertion}:{})}}),env);
 }
@@ -51,6 +51,73 @@ test('verified subject controls identity and gated asset access, never inbound i
   assert.equal(await page.text(),pages.assets['../assets/ride/trail.js']);
   assert.equal((await req('/login',jwt)).headers.get('Location'),'/');
   assert.equal((await req('/logout',jwt)).headers.get('Location'),'/cdn-cgi/access/logout');
+});
+test('concurrent cold sign-ins fetch independently and reuse only completed keys',async()=>{
+  const gate=Promise.withResolvers();
+  let calls=0;
+  const req=makeWorker(async()=>{
+    calls++;
+    await gate.promise;
+    return Response.json({keys:[jwk]});
+  });
+  const first=req('/library',token()),second=req('/library',token({sub:'another'}));
+  gate.resolve();
+  const responses=await Promise.all([first,second]);
+  assert.deepEqual(responses.map(r=>r.status),[200,200]);
+  assert.equal(calls,2);
+  const [a,b]=await Promise.all(responses.map(view));
+  assert(a&&b&&a!==b);
+  assert.equal(await view(await req('/library',token())),a);
+  assert.equal(calls,2);
+});
+test('unavailable or unusable signing keys fail closed with a retry, without caching failures',async()=>{
+  const failures=[
+    ()=>{throw Error('temporary fixture failure')},
+    ()=>new Response(null,{status:503}),
+    ()=>new Response('invalid JSON'),
+    ()=>Response.json({keys:[]}),
+    ()=>Response.json({keys:[{...jwk,kid:''}]}),
+    ()=>Response.json({keys:[{kty:'EC',kid:'other'}]})
+  ];
+  const req=makeWorker(async()=>failures.length?failures.shift()():Response.json({keys:[jwk]}));
+  const jwt=token();
+  while(failures.length){
+    const r=await req('/library',jwt);
+    assert.equal(r.status,503);
+    assert.equal(r.headers.get('Retry-After'),'5');
+    assert.match(r.headers.get('Cache-Control'),/no-store/);
+    assert.doesNotMatch(await r.text(),/fixture|viewer/);
+  }
+  assert.equal((await req('/library',jwt)).status,200);
+  assert.equal((await req('/library',token({aud:['wrong']}))).status,401);
+});
+test('a late response cannot replace a more recent signing key set',async()=>{
+  const hold=Promise.withResolvers();
+  let calls=0;
+  const req=makeWorker(async()=>{
+    if(++calls===1){await hold.promise;return Response.json({keys:[jwk]})}
+    return Response.json({keys:[jwk,{...jwk,kid:'rotated'}]});
+  });
+  const slow=req('/library',token()),rotated=token({},{kid:'rotated'});
+  assert.equal((await req('/library',rotated)).status,200);
+  hold.resolve();
+  assert.equal((await slow).status,200);
+  assert.equal((await req('/library',rotated)).status,200);
+  assert.equal(calls,2);
+});
+test('a failed early refresh preserves valid keys but expired keys never authenticate',async t=>{
+  let ms=now*1000,available=true;
+  t.mock.method(Date,'now',()=>ms);
+  const req=makeWorker(async()=>available?Response.json({keys:[jwk]}):new Response(null,{status:503}));
+  const jwt=token({exp:now+600});
+  assert.equal((await req('/library',jwt)).status,200);
+  available=false;ms+=61000;
+  assert.equal((await req('/library',token({exp:now+600},{kid:'rotated'}))).status,503);
+  assert.equal((await req('/library',jwt)).status,200);
+  ms+=240000;
+  assert.equal((await req('/library',jwt)).status,503);
+  available=true;
+  assert.equal((await req('/library',jwt)).status,200);
 });
 test('loopback demo uses generated isolated accounts, revokes sessions and rejects cross-origin writes',async t=>{
   const demo=await startLocal();

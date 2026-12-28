@@ -3,6 +3,7 @@
 const decoder=new TextDecoder('utf-8',{fatal:true});
 const bytes=new TextEncoder();
 const algorithm={name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'};
+const keyId=value=>typeof value==='string'&&/^[\w.-]{1,180}$/.test(value);
 function assert(ok){if(!ok)throw Error('Invalid Access assertion');}
 function decode(segment){
   assert(/^[\w-]+$/.test(segment));
@@ -20,38 +21,57 @@ export function accessConfig(env){
      typeof aud!=='string'||!/^[0-9a-f]{64}$/i.test(aud))return null;
   return {issuer:'https://'+team+'.cloudflareaccess.com',host,aud};
 }
-// Cache only public verification keys, never token contents or caller data.
-// Unknown key IDs allow an early refresh at most once a minute per isolate.
+export class AccessKeysUnavailable extends Error {}
+
+// Share only completed public keys. A Worker's in-flight fetch and response
+// body belong to the current request, even when several requests arrive cold.
 export function verifier(fetchKeys){
-  let cached;
+  let cached,sequence=0;
+  async function loadKeys(issuer){
+    const res=await fetchKeys(issuer+'/cdn-cgi/access/certs',{
+      redirect:'error',signal:AbortSignal.timeout(5000),headers:{Accept:'application/json'}
+    });
+    assert(res.ok);
+    const {keys}=await res.json();
+    assert(Array.isArray(keys)&&keys.length>0&&keys.length<=32);
+    const verified=new Map();
+    for(const jwk of keys){
+      if(!jwk||jwk.kty!=='RSA'||(jwk.alg&&jwk.alg!=='RS256')||(jwk.use&&jwk.use!=='sig')||
+         !keyId(jwk.kid)||jwk.d)continue;
+      const key=await crypto.subtle.importKey('jwk',jwk,algorithm,false,['verify']);
+      assert(key.algorithm.modulusLength>=2048&&!verified.has(jwk.kid));
+      verified.set(jwk.kid,key);
+    }
+    assert(verified.size>0);
+    return verified;
+  }
   async function signingKey(issuer,kid){
     const now=Date.now();
-    if(!cached||cached.issuer!==issuer||cached.until<=now||(!cached.keys.has(kid)&&cached.retry<=now)){
-      cached={issuer,keys:new Map(),until:now+60000,retry:now+60000};
-      const res=await fetchKeys(issuer+'/cdn-cgi/access/certs',{
-        redirect:'error',signal:AbortSignal.timeout(5000),headers:{Accept:'application/json'}
-      });
-      assert(res.ok);
-      const {keys}=await res.json();
-      assert(Array.isArray(keys)&&keys.length>0&&keys.length<=32);
-      const verified=new Map();
-      for(const jwk of keys){
-        if(!jwk||jwk.kty!=='RSA'||(jwk.alg&&jwk.alg!=='RS256')||(jwk.use&&jwk.use!=='sig')||
-           typeof jwk.kid!=='string'||jwk.d)continue;
-        const key=await crypto.subtle.importKey('jwk',jwk,algorithm,false,['verify']);
-        assert(key.algorithm.modulusLength>=2048&&!verified.has(jwk.kid));
-        verified.set(jwk.kid,key);
+    let entry=cached;
+    // Unknown key IDs may trigger an early refresh one minute after success.
+    if(!entry||entry.issuer!==issuer||entry.until<=now||(!entry.keys.has(kid)&&entry.retry<=now)){
+      const order=++sequence;
+      let keys;
+      try{keys=await loadKeys(issuer)}
+      catch{
+        // Another request may have completed a valid refresh in the meantime.
+        if(cached?.issuer===issuer&&cached.until>Date.now()&&cached.keys.has(kid))return cached.keys.get(kid);
+        throw new AccessKeysUnavailable();
       }
-      cached={issuer,keys:verified,until:now+300000,retry:now+60000};
+      const ready=Date.now();
+      entry={issuer,keys,order,until:ready+300000,retry:ready+60000};
+      // A slow, older response must not undo a newer key rotation.
+      if(!cached||order>cached.order)cached=entry;
+      else if(cached.issuer===issuer)entry=cached;
     }
-    const key=cached.keys.get(kid);assert(key);return key;
+    const key=entry.keys.get(kid);assert(key);return key;
   }
   return async function verify(assertion,{issuer,aud}){
     assert(typeof assertion==='string'&&assertion.length<=16384);
     const pieces=assertion.split('.');
     assert(pieces.length===3);
     const [head,body,sig]=pieces,h=parse(head);
-    assert(h.alg==='RS256'&&!('crit' in h)&&!('b64' in h)&&typeof h.kid==='string'&&/^[\w.-]{1,180}$/.test(h.kid));
+    assert(h.alg==='RS256'&&!('crit' in h)&&!('b64' in h)&&keyId(h.kid));
     const signature=decode(sig),key=await signingKey(issuer,h.kid);
     assert(await crypto.subtle.verify(algorithm,key,signature,bytes.encode(head+'.'+body)));
     const p=parse(body),now=Math.floor(Date.now()/1000);

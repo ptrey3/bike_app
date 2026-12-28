@@ -15,7 +15,7 @@ const chooser='<!doctype html><html lang="en"><head><meta charset="utf-8">'+
   '<body><main><header><img src="/ride/mark.svg" alt=""> FULLERTON LOOP</header><section>'+
   '<p>LOCAL DEMO</p><h1>Choose a rider</h1><div>Anyone using this computer can open either demo library. Use only synthetic activities.</div>'+
   '<form method="post" action="/login">'+profiles.map(id=>'<button name="profile" value="'+id+'">Rider '+id+'</button>').join('')+
-  '</form><small>Saved locally in SQLite. No cloud sign-in.</small></section></main></body></html>';
+  '</form><small>Rider A reviews course requests. Saved locally in SQLite. No cloud sign-in.</small></section></main></body></html>';
 
 function setup(db){
   db.exec('PRAGMA busy_timeout=3000; CREATE TABLE IF NOT EXISTS demo_migrations (name TEXT PRIMARY KEY)');
@@ -84,7 +84,7 @@ export async function startLocal({port=0,database=':memory:'}={}){
     });
     const chunks=[];
     if(!['GET','HEAD'].includes(method)){
-      const max=url.pathname==='/login'?128:1500000;
+      const max=url.pathname==='/login'?128:/^\/api\/requests(?:\/|$)/.test(url.pathname)?8192:1500000;
       let size=0;
       if(Number(req.headers['content-length'])>max)return respond('Request too large.',413);
       for await(const chunk of req.iterator({destroyOnReturn:false})){
@@ -106,7 +106,7 @@ export async function startLocal({port=0,database=':memory:'}={}){
     }
     const headers=new Headers();
     for(const [k,v] of Object.entries(req.headers))if(typeof v==='string')headers.set(k,v);
-    const result=await dispatch(new Request(url,{method,headers,body:chunks.length?Buffer.concat(chunks):undefined}),{DB},rider);
+    const result=await dispatch(new Request(url,{method,headers,body:chunks.length?Buffer.concat(chunks):undefined}),{DB},rider,rider===riders.get('A'));
     if(rider===riders.get('B')&&url.pathname==='/insights'&&method==='GET'&&result.ok){
       const page=await result.text();
       return new Response(page.replace('<head>','<head><meta name="examples-local" content="synthetic">'),{headers:result.headers});

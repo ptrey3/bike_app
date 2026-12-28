@@ -41,6 +41,7 @@
 .imports .im-drop button {min-width:min(100%,164px);margin-bottom:4px}
 .imports .im-units {display:flex;gap:6px 14px;align-items:center;justify-content:space-between;flex-wrap:wrap}
 .imports .im-units select {
+  min-width:0;
   background:var(--im-dark);
   color:#fff;
   color-scheme:dark;
@@ -49,6 +50,10 @@
   font:inherit;
   padding:8px 12px;
 }
+.imports .im-setup {display:grid;gap:6px;padding:12px;border-radius:12px;background:var(--im-dark);min-width:0}
+.imports .im-setup .im-units {color:#fff}
+.imports .im-setup select {max-width:min(100%,320px)}
+.imports .im-setup .im-note {font-size:.81rem}
 .imports .im-help {border-top:1px solid var(--im-line)}
 .imports .im-help summary {padding:11px 0;color:#fff;cursor:pointer;min-height:44px;font-weight:550}
 .imports .im-help a {display:inline-flex;align-items:center;min-height:44px;color:var(--im-accent);text-underline-offset:3px}
@@ -88,10 +93,13 @@
   color-scheme:dark;
   cursor:pointer;
 }
-.imports .im-item {padding:12px 14px;font-weight:550}
+.imports .im-item {display:flex;align-items:center;flex-wrap:wrap;gap:2px 8px;padding:10px 14px;font-weight:550}
+.imports .im-item .im-check {flex:1 1 220px;min-width:0}
+.imports .im-item .im-convert {padding:6px 8px;margin-left:auto;color:var(--im-accent);font-size:.8rem}
 .imports .im-item+.im-item {border-top:1px solid var(--im-line)}
 .imports .im-item:focus-within, .imports .im-item:hover {background:#1d2d29}
 .imports .im-item small {display:block;margin-top:3px;color:var(--im-muted);font-size:.8125rem;font-weight:400}
+.imports .im-item .im-course {color:var(--im-accent)}
 .imports .im-item .im-unclassified {color:#f9d794}
 .imports .im-consent {font-size:.88rem;font-weight:450}
 .imports .im-consent+.im-note {margin-top:-8px;padding-left:32px;font-size:.81rem}
@@ -114,5 +122,6 @@
   .imports .im-nav button {font-size:.82rem;padding-inline:10px}
   .imports .im-drop {padding-block:20px}
   .imports .im-item {padding:11px 10px}
+  .imports .im-setup select {max-width:100%}
   .imports .im-help a {min-height:42px}
 }
