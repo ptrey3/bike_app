@@ -1,0 +1,99 @@
+/* The hunt is a full-screen dialog over the same canvas. The ride clock
+   and its controls stay mounted and inert while a team looks for clues. */
+#ride:has(#hunt[open]) > :is(#bars,header,.shade,#player,#guide,#ghostStatus){visibility:hidden}
+#hunt{
+  --gold:#ffe09c;
+  inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;
+  background:linear-gradient(#081d1acc,transparent 23%,transparent 49%,#061814cc 74%,#04130ffc);
+  color:#fffcf5;border:0;border-radius:0;box-shadow:none;
+  justify-content:space-between;overflow:hidden;
+}
+#hunt::backdrop{background:none;backdrop-filter:none}
+.huntHeader{
+  display:grid;grid-template-columns:1fr auto 1fr;align-items:center;
+  padding:max(1.25rem,env(safe-area-inset-top)) max(var(--space),env(safe-area-inset-right)) 0 max(var(--space),env(safe-area-inset-left));
+  text-shadow:var(--shadow);
+}
+.huntHeader strong{
+  font:italic 800 clamp(1.45rem,2.8vw,2.15rem)/1 Barlow,sans-serif;
+  text-transform:uppercase;display:flex;align-items:center;gap:.6rem;
+}
+.huntHeader strong svg{color:var(--gold);width:2.3rem;height:2.3rem}
+#leaveHunt{justify-self:end;min-height:44px}
+#patches,.collection{display:flex;align-items:center;justify-content:center;gap:.6rem}
+#patches{background:#0b211dc9;backdrop-filter:blur(12px);border:1px solid #fff3;border-radius:5rem;padding:.42rem .7rem}
+#patches>*{width:2.55rem;height:2.55rem}
+#patches span{display:grid;place-items:center;font-size:.9rem;color:#e4e7d7;font-weight:650;border-radius:100%;border:1.5px dashed #d5e6d37d}
+#clue{
+  text-align:center;align-self:center;width:100%;min-height:0;overflow:auto;overscroll-behavior:contain;
+  padding:1rem max(1rem,env(safe-area-inset-right)) max(2.2rem,env(safe-area-inset-bottom)) max(1rem,env(safe-area-inset-left));
+  text-shadow:var(--shadow);text-wrap:balance;
+}
+.huntTag{color:var(--gold);font-size:.85rem;font-weight:760;text-transform:uppercase;letter-spacing:.13em;margin-bottom:.62rem}
+#question{margin:auto;font-size:clamp(1.55rem,3vw,2.55rem);line-height:1.11;letter-spacing:-.04em;outline:none}
+.huntAnswers,.huntActions{display:flex;align-items:stretch;justify-content:center;gap:.65rem;margin-top:1.4rem}
+.huntAnswers button,.huntNext,.huntActions .glass{
+  border-radius:2rem;min-height:50px;background:#fff9e9;color:#10362e;padding:.85rem 1.7rem;font-size:1rem;font-weight:700
+}
+.huntAnswers button{min-width:9rem}
+.huntNext,.huntAnswers button:hover{background:var(--acid)}
+.huntNext{gap:.6rem}
+.huntNext svg{width:1.2rem}
+.huntAnswers [aria-disabled=true]{background:#172d28d4;color:#e4e5d8;text-decoration:line-through;cursor:default}
+#clue p{margin:.95rem auto 0;font-size:1.03rem;line-height:1.45;max-width:36rem;color:#eff3df}
+#clue #huntHint{font-size:.94rem;margin:.88rem auto 0}
+#hunt.collected{background:linear-gradient(#081d1abb,transparent 16%,#0618146b 45%,#051814fa 88%)}
+#hunt.collected #clue{padding-top:2rem}
+.earnedPatch svg{width:clamp(5rem,16vh,9.8rem);filter:drop-shadow(0 .45rem 1rem #001a1688);margin-bottom:.8rem}
+#clue>.huntNext{margin-top:1.3rem}
+#hunt.complete{background:#071d1abf;backdrop-filter:blur(6px)}
+#hunt.complete #clue{margin-block:auto}
+#hunt.complete #patches{visibility:hidden}
+.collection{gap:clamp(0rem,1vw,.75rem);margin:0 auto 2rem}
+.collection svg{width:clamp(1rem,17vw,7rem);filter:drop-shadow(0 .45rem 1rem #001a1688)}
+.collection svg:nth-child(odd){transform:rotate(-7deg)}
+.collection svg:nth-child(even){transform:translateY(-8%) rotate(6deg)}
+@media(prefers-reduced-motion:no-preference){
+  .earnedPatch svg,.collection{animation:stamp .32s ease-out}
+  .huntAnswers button:not([aria-disabled=true]):hover{transform:translateY(-2px)}
+}
+@keyframes stamp{from{opacity:.2;scale:1.24;rotate:-8deg}to{opacity:1;scale:1;rotate:0deg}}
+@media(max-width:720px){
+  .huntHeader{grid-template-columns:1fr 1fr;row-gap:.8rem}
+  #patches{grid-row:2;grid-column:span 2;justify-self:center}
+  #patches>*{width:2.1rem;height:2.1rem}
+  #leaveHunt{padding:0 .8rem;font-size:.9rem}
+  #clue{padding-bottom:max(1.5rem,env(safe-area-inset-bottom))}
+  .huntAnswers{gap:.35rem}
+  .huntAnswers button{min-width:0;padding:.68rem .45rem;flex:1;max-width:9rem;font-size:.95rem}
+  .huntActions{flex-direction:column;align-items:center}
+  .huntTag{font-size:.76rem}
+  #clue #huntHint{font-size:.875rem}
+  #hunt.complete #patches{display:none}
+}
+@media(max-height:560px) and (orientation:landscape){
+  .huntHeader{grid-template-columns:1fr auto 1fr;padding-top:max(.5rem,env(safe-area-inset-top))}
+  .huntHeader strong{font-size:1.17rem;gap:.25rem}
+  .huntHeader strong svg,#patches>*{width:1.55rem;height:1.55rem}
+  #patches{grid-area:1/2;gap:.32rem}
+  #hunt.complete #patches{display:flex}
+  #hunt.collected #clue,#clue{padding-block:.65rem max(.5rem,env(safe-area-inset-bottom))}
+  .huntTag{margin-bottom:.25rem;font-size:.72rem}
+  #question{font-size:1.25rem}
+  #clue p,#clue #huntHint{font-size:.85rem;line-height:1.25;margin-top:.38rem}
+  .huntAnswers,.huntActions,#clue>.huntNext{margin-top:.55rem;flex-direction:row}
+  .huntAnswers button,.huntNext,.huntActions .glass{min-height:44px;padding:.55rem .85rem;font-size:.88rem}
+  .earnedPatch svg,.collection svg{width:3.4rem;margin-bottom:0}
+  .collection{margin-bottom:.4rem}
+  #hunt{background:linear-gradient(#081d1acc,transparent 20%,transparent 38%,#061814e8 75%,#04130ffc)}
+}
+@media(max-width:500px) and (max-height:560px){
+  #patches{display:none!important}
+  .huntHeader{grid-template-columns:1fr 1fr;padding-top:.45rem}
+  .huntHeader strong{font-size:1.12rem;gap:.25rem}
+  .huntHeader strong svg{width:1.45rem}
+  #leaveHunt{padding:.35rem .55rem}
+  #clue{padding-bottom:.6rem}
+  #question{font-size:1.22rem}
+  .huntAnswers,.huntActions{margin-top:.6rem}
+}

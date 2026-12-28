@@ -27,6 +27,7 @@ The loopback host supplies the `examples-local` marker only for Rider B on `/ins
 | Area | Start here |
 | --- | --- |
 | Player, handlebars, controls and chapter links | `worker/ride.html`, `assets/ride/player.js`, `vehicle.js`, `style.css` |
+| Family hunt and patches | `assets/ride/hunt.js`, `hunt.css`, `trail-badges.js`, `tests/hunt.test.mjs` |
 | Terrain, scenery, light and fallback | `assets/ride/trail.js`, `fl4-landmarks.js`, `vegetation.js`, `fallback.js` |
 | Course, timing and GPS matching | `course-data/PUBLIC-DATA.md`, `assets/ride/course.js`, `shared.js`, `alignment.js`, `pace.js`, `activity.js` |
 | Ride guide and ghost | `assets/ride/guide.js`, `ride-panel.js`, `saved.js`, `rival.js`, `ghost.js`, `guide.css` |
@@ -44,6 +45,7 @@ Run [0000_rider_library.sql](drizzle/0000_rider_library.sql) on a fresh database
 ## Preserve these behaviors
 
 - **Ride time.** Keep the displayed course distance distinct from the scenery coordinate system. Apply playback multipliers only to the player clock. Compare gaps at the same distance. Include recorded stops in splits and leave uncertain GPS sections blank. Preserve one-based chapter links.
+- **Trail hunt.** Clues use renderer stations converted by `course.fromScene`. Draw the preview without moving the lap, running its clock or writing rider data. Check exit from both a moving and paused ride. Keep the [Tabler notice](assets/ride/TABLER-LICENSE.txt) with the menu icons.
 - **Ghost.** Sample the reference at the current elapsed second. Project its mapped station once into scene coordinates. The scaled target already owns its time and speed. Keep map and timeline markers synchronized when paused or seeking. Suppress unreliable comparisons. The on-trail rider appears only when close ahead.
 - **Goals.** Distinguish session goals, saved goals and recorded references. **Break 50** means 2,999 elapsed seconds. Preserve `/#personal=1`, `/?ride=ID#personal=1` and `/?against=ID`. Check up to eight GPS candidates per batch, verify full clockwise tracks with `libraryPace` and deduplicate overlapping laps. Compare the median of the latest three laps with the previous three. Require repeated chapter overruns before suggesting a focus.
 - **Patterns.** Pass the same checked summaries and saved goal to `mountPatterns`. Use recorded setup snapshots. Keep the fastest single lap separate from group medians. Require at least three laps in each of two groups for a comparison. Use three-hour Pacific windows and show missing values, sample sizes and the factors shared by a matched subset. A difference alone cannot establish its cause.
