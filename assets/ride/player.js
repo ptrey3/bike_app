@@ -2,7 +2,22 @@
 const $=id=>document.getElementById(id);
 const {track,total,clamp,at,chapter,stages,MILE,feet,elev,grade}=course;
 const paths={
-  list:'<path d="M9 5h12M9 12h12M9 19h12"/><g fill="currentColor" stroke="none"><circle cx="3.5" cy="5" r="1.5"/><circle cx="3.5" cy="12" r="1.5"/><circle cx="3.5" cy="19" r="1.5"/></g>',
+  // Tabler Icons v3.63.0 (MIT) · see TABLER-LICENSE.txt for source and license.
+  'menu-2':'<path d="M4 6l16 0 M4 12l16 0 M4 18l16 0"/>',
+  'binoculars':'<path d="M4 16a3 3 0 1 0 6 0a3 3 0 1 0 -6 0 M14 16a3 3 0 1 0 6 0a3 3 0 1 0 -6 0 M16.346 9.17l-.729 -1.261c-.16 -.248 -1.056 -.203 -1.117 .091l-.177 1.38 M19.761 14.813l-2.84 -5.133c-.189 -.31 -.592 -.68 -1.421 -.68c-.828 0 -1.5 .448 -1.5 1v6 M7.654 9.17l.729 -1.261c.16 -.249 1.056 -.203 1.117 .091l.177 1.38 M4.239 14.813l2.84 -5.133c.189 -.31 .592 -.68 1.421 -.68c.828 0 1.5 .448 1.5 1v6 M10 12h4v2h-4l0 -2"/>',
+  'route':'<path d="M3 19a2 2 0 1 0 4 0a2 2 0 0 0 -4 0 M19 7a2 2 0 1 0 0 -4a2 2 0 0 0 0 4 M11 19h5.5a3.5 3.5 0 0 0 0 -7h-8a3.5 3.5 0 0 1 0 -7h4.5"/>',
+  'chevron-right':'<path d="M9 6l6 6l-6 6"/>',
+  'chevron-left':'<path d="M15 6l-6 6l6 6"/>',
+  'books':'<path d="M5 5a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v14a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1l0 -14 M9 5a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v14a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1l0 -14 M5 8h4 M9 16h4 M13.803 4.56l2.184 -.53c.562 -.135 1.133 .19 1.282 .732l3.695 13.418a1.02 1.02 0 0 1 -.634 1.219l-.133 .041l-2.184 .53c-.562 .135 -1.133 -.19 -1.282 -.732l-3.695 -13.418a1.02 1.02 0 0 1 .634 -1.219l.133 -.041 M14 9l4 -1 M16 16l3.923 -.98"/>',
+  'chart-line':'<path d="M4 19l16 0 M4 15l4 -6l4 2l4 -5l4 4"/>',
+  'bike':'<path d="M2 18a3 3 0 1 0 6 0a3 3 0 0 0 -6 0 M16 18a3 3 0 1 0 6 0a3 3 0 0 0 -6 0 M12 19v-4l-3 -3l5 -4l2 3h3 M13.007 5a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/>',
+  'tools':'<path d="M3 21h4l13 -13a1.5 1.5 0 0 0 -4 -4l-13 13v4 M14.5 5.5l4 4 M12 8l-5 -5l-4 4l5 5 M7 8l-1.5 1.5 M16 12l5 5l-4 4l-5 -5 M16 17l-1.5 1.5"/>',
+  'calendar':'<path d="M4 7a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-12 M16 3v4 M8 3v4 M4 11h16"/>',
+  'arrows-diff':'<path d="M11 16h10 M11 16l4 4 M11 16l4 -4 M13 8h-10 M13 8l-4 4 M13 8l-4 -4"/>',
+  'list-numbers':'<path d="M11 6h9 M11 12h9 M12 18h8 M4 16a2 2 0 1 1 4 0c0 .591 -.5 1 -1 1.5l-3 2.5h4 M6 10v-6l-2 2"/>',
+  'eye':'<path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0 M21 12c-2.4 4 -5.4 6 -9 6c-3.6 0 -6.6 -2 -9 -6c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6"/>',
+  'arrow-right':'<path d="M5 12l14 0 M13 18l6 -6 M13 6l6 6"/>',
+  sky:'<path d="M10 5V2M5 7 3 5M3 11H1m15-5 2-2M6 15a5.5 5.5 0 1 1 9-6"/><path d="M10 21a3.7 3.7 0 1 1 .8-7.3 5 5 0 0 1 9.7 1.7A3 3 0 0 1 19 21Z"/>',
   info:'<circle cx="12" cy="12" r="9.5"/><path d="M12 11v5M12 7.6v.2"/>',
   pin:'<path d="M20 10c0 5.3-8 12-8 12S4 15.3 4 10a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="2.7"/>',
   height:'<path d="m1 19 7.5-13 4.1 7.3 3.7-5.9L23 19ZM6.2 10.4l2.5 2 2.2-1.9"/>',
@@ -22,6 +37,7 @@ const paths={
 function icon(i){return '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">'+paths[i]+'</svg>'}
 document.querySelectorAll('[data-i]').forEach(el=>el.innerHTML=icon(el.dataset.i));
 function setButton(id,i,label,shortcut=''){
+  if(id==='play')$('playLabel').textContent=label;
   let b=$(id);b.firstElementChild.innerHTML=icon(i);b.setAttribute('aria-label',label);b.title=label+shortcut;
 }
 const miles=d=>(d/MILE).toFixed(2);
@@ -77,13 +93,26 @@ function openMap(){
   storedMap??=base();
   let entry=d;
   const labels=[['Laguna Lake',360,26],['Brea Dam',527,267],['Start / finish · Courthouse',521,423],['Hiltscher',340,326],['Coyote Hills',209,110],['Castlewood',83,70]];
-  show('map','Course map','<svg id="coursemap" role="img" aria-label="Illustrated route. Select a point to preview its distance." viewBox="-6 -6 565 446" xmlns="http://www.w3.org/2000/svg">'+storedMap+trace('large',false)+
+  show('map','Course map','<svg id="coursemap" tabindex="0" role="slider" aria-label="Preview a mile on the route" aria-valuemin="0" aria-valuemax="'+miles(total)+'" viewBox="-6 -6 565 446" xmlns="http://www.w3.org/2000/svg">'+storedMap+trace('large',false)+
     labels.map(([txt,x,y])=>'<text x="'+x+'" y="'+y+'" font-family="Inter, sans-serif" font-size="14" font-weight="600" fill="#f5f6ed" stroke="#13201c" stroke-width="4" paint-order="stroke" text-anchor="'+(x>505?'end':'middle')+'">'+txt+'</text>').join('')+
-    '<text fill="#fff" font-size="14" x="17" y="27">N</text><path fill="#fff" d="M16 13 22 0 28 13 22 10Z"/></svg><p class="small">Choose a point to jump there. This illustration begins and ends on Juanita Cooke Trail.</p><div id="mapLoc"><span id="mapText"></span><button id="go" class="jump">Go to mile</button></div><p class="small">'+mapCredits+'</p>');
+    '<text fill="#fff" font-size="14" x="17" y="27">N</text><path fill="#fff" d="M16 13 22 0 28 13 22 10Z"/></svg><p class="small">Tap the route or use the arrow keys to preview a mile. The loop starts and ends on Juanita Cooke Trail.</p><div id="mapLoc"><span id="mapText"></span><button id="go" class="jump">Go to mile</button></div><p class="small">'+mapCredits+'</p>');
   const map=$('coursemap');
   function position(){
-    mark('large',entry);$('mapText').textContent=chapter(entry).name+' · '+miles(entry)+' mi';
+    mark('large',entry);
+    $('mapText').textContent=chapter(entry).name+' · '+miles(entry)+' mi';
+    map.setAttribute('aria-valuenow',miles(entry));
+    map.setAttribute('aria-valuetext',$('mapText').textContent)
   }
+  map.onkeydown=e=>{
+    if(e.altKey||e.ctrlKey||e.metaKey)return;
+    if(e.key==='Enter'){e.preventDefault();jump(entry);return}
+    if(e.key==='Home')entry=0;
+    else if(e.key==='End')entry=total;
+    else if(['ArrowRight','ArrowUp'].includes(e.key))entry=Math.min(total,entry+.05*MILE);
+    else if(['ArrowLeft','ArrowDown'].includes(e.key))entry=Math.max(0,entry-.05*MILE);
+    else return;
+    e.preventDefault();position()
+  };
   function pick(e){
     let p=new DOMPoint(e.clientX,e.clientY).matrixTransform(map.getScreenCTM().inverse()),min=Infinity;
     positions.forEach(([x,y],i)=>{const k=(x-p.x)**2+(y-p.y)**2;if(k<min){min=k;entry=i===0&&entry>total*.5?total:track[i].d}});
@@ -101,25 +130,53 @@ const info='<p>Ride 11.05 miles clockwise from the North Justice Center in Fulle
   '<p>The ride pairs 45 points on this map with the scenery, including the lake, golf course, tunnels and dam. Surrounding slopes and distant ridges use regional terrain data.</p>'+
   '<p>The scene is an illustration built around mapped road crossings and landmarks. Turns are softened. The skyline, vegetation, buildings, car positions, signs, trail widths, bike display and chapter boundaries are approximate. Browsers without WebGL 2 show simpler scenery. Use a current trail map for navigation.</p>'+
   '<p>EST simulates a 1:13:30 lap averaging 9.02 mph. The speed varies with slope, bends, crossings and surface. Tap the bike computer to use timing from a local GPX or TCX ride instead. Turn on sound for synthesized wind and tire noise.</p>'+
-  '<h3>Ride guides</h3><p>Open Chapters and select a video icon for the corresponding stretch on YouTube. Times are approximate. At Richman Knoll the route and the film take the narrower left fork. The view shows the dirt shoulder and the golf road crossing. On Harbor the view follows the sidewalk.</p><ul><li>'+link('https://www.youtube.com/watch?v=VB2DkPo8QCM','The Bike Sauce · Complete Trail Guide')+'</li><li>'+link('https://www.youtube.com/watch?v=XKRgmVFKono','SoCal MTB Guide · Fullerton')+'</li><li>'+link('https://www.youtube.com/watch?v=tonhGjW8Lzg','Scott Belanger · Full ride')+'</li></ul>'+
+  '<h3>Ride guides</h3><p>Open Menu, choose Chapters and select a video icon for the corresponding stretch on YouTube. Times are approximate. At Richman Knoll the route and the film take the narrower left fork. The view shows the dirt shoulder and the golf road crossing. On Harbor the view follows the sidewalk.</p><ul><li>'+link('https://www.youtube.com/watch?v=VB2DkPo8QCM','The Bike Sauce · Complete Trail Guide')+'</li><li>'+link('https://www.youtube.com/watch?v=XKRgmVFKono','SoCal MTB Guide · Fullerton')+'</li><li>'+link('https://www.youtube.com/watch?v=tonhGjW8Lzg','Scott Belanger · Full ride')+'</li></ul>'+
   '<h3>Trail references</h3><p>'+link('https://www.mtbproject.com/trail/3000688/fullerton-loop','MTB Project')+', '+link('https://www.efgh.com/bike/fullertonloop.htm','Philip Erdelsky’s mile cues')+', '+link('https://www.reddit.com/r/mountainbiking/comments/krdyi6/','local riders on Brea Dam')+' and '+link('https://www.reddit.com/r/BikeLA/comments/1mj7sfl/','Hiltscher trail variants')+'.</p>'+
   '<h3>Scene research</h3><p>Trail walks and photos from Fullerton Walks cover '+[
     ['juanita-cooke-trail','Juanita Cooke'],['hiltscher-park-trail','Hiltscher'],['the-three-apollo-1-astronaut-parks-and-park-road-trail','the three astronaut parks'],['248-2','Tree Park'],['castlewood-trail','Castlewood'],['nora-kuttner-trail','Nora Kuttner'],['laguna-lake','Laguna Lake'],['san-juan-park','San Juan Park'],['brea-dam-recreational-area-upstream-of-the-dam','Brea Dam']
    ].map(([slug,name])=>link('https://www.fullertonwalks.com/'+slug+'/',name)).join(' · ')+'.</p><p>The Fullerton Observer documents '+link('https://fullertonobserver.com/2021/07/05/a-potential-trail-along-fullertons-abandoned-union-pacific-tracks/','the old Union Pacific tracks')+' and '+link('https://fullertonobserver.com/2022/12/13/brea-dam-trail/','the tunnels and flood basin')+'.</p>'+
   '<p>The scenery generator places trees and draws the shoreline. Buildings use simplified OpenStreetMap footprints, with details based on '+link('https://www.deweesdesign.com/project/6-fullerton-ca/','Fire Station 6')+', '+link('https://brookhollow.co/portfolio/fullerton-towers/','Fullerton Towers')+' and '+link('https://www.anaheim.net/ImageRepository/Document?documentID=4577','the courthouse')+'. Additional views from '+link('https://www.youtube.com/watch?v=nIjNsP6psoY&t=283s','Pack Of One')+'.</p>'+
   '<p>Water and seating at the Hiltscher junction, the parallel walking path and the equestrian rings are informed by '+link('https://www.fullertonwalks.com/hiltscher-park-trail/','Fullerton Walks')+', '+link('https://www.mtbproject.com/trail/3417468/hiltscher-park-trail','MTB Project')+' and the '+link('https://fullertonobserver.com/2024/05/08/gymkhana-in-fullerton/','Fullerton Observer')+'. People, animals, equipment and exact placements are illustrated.</p>'+
-  '<h3>Keyboard controls</h3><p>Space to play or pause, left and right to move 0.05 mi, Home and End to reach either end of the lap, F for full screen, M for sound and Esc to close.</p><p class="small">'+mapCredits+' Graphics use '+link('THREE-LICENSE.txt','Three.js')+'. Typefaces are '+link('INTER-LICENSE.txt','Inter')+' and '+link('BARLOW-LICENSE.txt','Barlow Condensed')+'.</p>';
-function show(type,title,html){
-  preview=playing;setPlaying(false);closeSpeed();
-  panel.className=type;$('panelTitle').textContent=title;content.innerHTML=html;panel.showModal();content.scrollTop=0;
+  '<h3>Keyboard controls</h3><p>Space to play or pause, left and right to move 0.05 mi, Home and End to reach either end of the lap, [ and ] for the previous and next chapter, F for full screen, M for sound and Esc to close.</p><p class="small">'+mapCredits+' Graphics use '+link('THREE-LICENSE.txt','Three.js')+' and '+link('TABLER-LICENSE.txt','Tabler Icons')+'. Typefaces are '+link('INTER-LICENSE.txt','Inter')+' and '+link('BARLOW-LICENSE.txt','Barlow Condensed')+'.</p>';
+// A menu and its subviews are one dialog session. Capture the playback
+// intent once so Back, changing a setting or opening a subview cannot lose it.
+const menu=$('rideMenu');
+let viaMenu=false,returnControl;
+function show(type,title,html=''){
+  const first=!panel.open;
+  if(first){
+    viaMenu=type==='menu';
+    preview=playing;
+    setPlaying(false);
+    closeSpeed()
+  }
+  const inMenu=type==='menu';
+  if(!first&&!inMenu&&!menu.hidden)returnControl=document.activeElement;
+  menu.hidden=!inMenu;
+  content.hidden=inMenu;
+  $('backMenu').hidden=inMenu||!viaMenu;
+  panel.className=type;
+  $('panelTitle').textContent=title;
+  content.innerHTML=html;
+  if(first)panel.showModal();
+  content.scrollTop=0;
+  if(inMenu&&!first&&menu.contains(returnControl))returnControl.focus();
+  else $('panelTitle').focus()
 }
+function openMenu(){show('menu','Ride menu')}
+$('menuButton').onclick=openMenu;
+$('backMenu').onclick=openMenu;
+$('openGuide').onclick=()=>$('guide').click();
 function jump(x){
   panel.close();seekTo(x);
 }
 function openChapters(){
   const html=stages.map(s=>'<div class="chrow '+(s.i===active?'active':'')+'"><button data-chapter="'+s.i+'"><small>'+num(s.i)+'</small><span>'+s.name+'<small>'+miles(s.d)+' mi · '+s.type+'</small></span></button><a aria-label="'+s.name+' on YouTube at '+s.time+'" title="'+s.credit+' · '+s.time+'" href="'+s.video+'" rel="noopener noreferrer" target="_blank"><i>'+icon('video')+'</i></a></div>').join('');
-  show('chapter','Chapters',html);
-  content.querySelectorAll('button').forEach(b=>b.onclick=()=>jump(stages[Number(b.dataset.chapter)].d));
+  const previous=elapsed>=pace.duration?active:active-1;
+  show('chapter','Chapters','<div class="chapterStep"><button id="prev" '+(previous<0?'disabled':'')+'>'+icon('prev')+' Previous</button><button id="next" '+(elapsed>=pace.duration?'disabled':'')+'>'+(active===stages.length-1?'Finish':'Next')+' '+icon('next')+'</button></div>'+html);
+  $('prev').onclick=()=>jump(stages[previous].d);
+  $('next').onclick=()=>jump(stages[active+1]?.d??total);
+  content.querySelectorAll('[data-chapter]').forEach(b=>b.onclick=()=>jump(stages[Number(b.dataset.chapter)].d));
   content.querySelector('.active').scrollIntoView({block:'center'})
 }
 $('chapters').onclick=openChapters;
@@ -133,11 +190,14 @@ $('current').onclick=()=>{
 
 };
 window.savedGoal=seconds=>guide.goal(seconds);
+// A delayed library request must not undo a manual import or a chapter jump.
+let manualPace=false;
 window.useStoredPace=(ride,against)=>{
-  if(!ride){guide.reference(against);seekTo(initialD);return}
+  if(manualPace)return;
+  if(!ride){guide.reference(against);update();repaint();return}
   const a=libraryPace(ride,course);
-  pace=recordedRide(a,course,a.format);guide.reference(against,ride);seekTo(initialD);
-  const back=document.querySelector('.rideLibrary');
+  pace=recordedRide(a,course,a.format);guide.reference(against,ride);seekTo(d);
+  const back=$('rideLibrary');
   back.href='/library?id='+encodeURIComponent(ride.id);
   back.querySelector('span').textContent='Ride details';
   back.setAttribute('aria-label','Ride details')
@@ -153,24 +213,26 @@ function computerCard(){
    '<div class="paceActions"><button id="loadRide" type="button">'+(a?'Replace ride':'Load GPX or TCX')+'</button>'+
     (a?'<button id="resetRide" type="button" class="secondary">Use simulated pace</button>':'')+'</div>'+
    '<input hidden type="file" id="localRide" accept=".gpx,.tcx"><p id="result" role="status"></p>'+
-   '<p class="small">One clockwise Fullerton Loop from the courthouse, up to 12 MB. Read only in this tab. No uploads. Local files clear on reload. <a href="/library">My rides</a> saves rides between visits.</p></section><p class="small"><a href="/garage">Garage</a> · <a href="/plan">Plan a ride</a> · <a href="/logout" target="_top">Sign out</a></p>'
+   '<p class="small">One clockwise Fullerton Loop from the courthouse, up to 12 MB. Read only in this tab. No uploads. Local files clear on reload. <a href="/library">My rides</a> saves rides between visits.</p></section>'
 }
 function openDetails(about=false){
-  show('info',about?'About the ride':'Bike computer',computerCard()+(about?info:
-    '<p class="small">The illustrated loop follows OpenStreetMap paths with approximate connections. The elevation profile uses smoothed USGS terrain. Use a current trail map for navigation.</p>'));
+  if(about)return show('info','About the ride',info);
+  show('info','Bike computer',computerCard()+
+    '<p class="small">The illustrated loop follows OpenStreetMap paths with approximate connections. The elevation profile uses smoothed USGS terrain. Use a current trail map for navigation.</p>');
   bindImport()
 }
 function bindImport(){
   const picker=$('localRide'),result=$('result'),load=$('loadRide');
   load.onclick=()=>picker.click();
   const apply=next=>{
-    pace=next;guide.reference(null,next.activity||null);
-    const back=document.querySelector('.rideLibrary');
+    manualPace=true;
+    pace=next;guide.reference(null,next.activity||null,{manual:true});
+    const back=$('rideLibrary');
     back.href='/library';back.querySelector('span').textContent='My rides';back.setAttribute('aria-label','My rides');
     if(location.search)history.replaceState({},'',location.pathname);
     seekTo(d===total?0:d);
-    content.innerHTML=computerCard()+( $('panelTitle').textContent==='About the ride'?info:
-      '<p class="small">Close to continue at this position, or return to the trailhead to ride from the beginning.</p>');
+    content.innerHTML=computerCard()+
+      '<p class="small">Close to continue at this position, or return to the trailhead to ride from the beginning.</p>';
     const actions=content.querySelector('.paceActions');
     const reset=document.createElement('button');reset.type='button';
     reset.textContent='Ride from start';reset.onclick=()=>{preview=true;jump(0)};
@@ -198,7 +260,11 @@ $('info').onclick=()=>openDetails(true);
 $('minimap').onclick=openMap;
 $('close').onclick=()=>panel.close();
 panel.onclick=e=>{if(e.target===panel){let b=panel.getBoundingClientRect();if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)panel.close()}};
-panel.onclose=()=>{if(preview&&elapsed<pace.duration)setPlaying(true);preview=false};
+panel.onclose=()=>{
+  if(panel.open)return;
+  if(preview&&!hunt.active()&&elapsed<pace.duration)setPlaying(true);
+  preview=false
+};
 function update(){
   const s=chapter(d),finished=elapsed>=pace.duration;
   if(s.i!==active||finished!==($('heading').textContent==='Loop complete')){
@@ -221,6 +287,11 @@ function update(){
   timeline.style.setProperty('--p',pc(d));$('played').setAttribute('width',1200*d/total);
 }
 function draw(){
+  if(hunt.active()){
+    hunt.draw(ride);
+    dirty=false;
+    return
+  }
   guide.scene(ride,velocity,speed);
   let roll=ride.draw(d),bump=layout.vibration(course.toScene(d))*Math.min(1,d/7,(total-d)/7);
   if(soundOn&&playing&&audio&&audio.currentTime-lastMix>.092)volume();
@@ -257,8 +328,6 @@ function seekTo(x){
   update();repaint()
 }
 $('play').onclick=()=>setPlaying(!playing);
-$('next').onclick=()=>seekTo(stages[active+1]?.d??total);
-$('prev').onclick=()=>seekTo(stages[elapsed>=pace.duration?active:Math.max(0,active-1)].d);
 function tooltip(e){
   const rect=timeline.getBoundingClientRect(),x=clamp((e.clientX-rect.left)/rect.width,0,1),val=total*x;
   tip.hidden=false;tip.textContent=chapter(val).name+' · '+miles(val)+' mi';tip.style.left=clamp(rect.width*x-tip.offsetWidth*.5,0,rect.width-tip.offsetWidth)+'px'
@@ -275,10 +344,15 @@ $('speed').onclick=()=>{
   let el=$('speeds');el.hidden=!el.hidden;$('speed').setAttribute('aria-expanded',!el.hidden);
   if(!el.hidden){
     el.innerHTML=[.5,1,2,4,8,16].map(v=>'<button aria-pressed="'+(speed===v)+'" data-speed="'+v+'">'+v+'×</button>').join('');
+    el.querySelector('[aria-pressed=true]').focus();
     for(let b of el.children)b.onclick=()=>{speed=+b.dataset.speed;$('speed').textContent=speed+'×';closeSpeed();$('speed').focus()}
   }
 };
-function closeSpeed(){$('speeds').hidden=true;$('speed').setAttribute('aria-expanded',false)}
+function closeSpeed(){
+  if($('speeds').contains(document.activeElement))$('speed').focus();
+  $('speeds').hidden=true;$('speed').setAttribute('aria-expanded',false)
+}
+document.addEventListener('focusin',e=>{if(!e.target.closest('#speed,#speeds'))closeSpeed()});
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('#speed,#speeds'))closeSpeed()});
 let audio,gain,tread,lastMix=-1;
 function volume(){
@@ -326,18 +400,31 @@ $('expand').onclick=async()=>{
 document.addEventListener('fullscreenchange',syncFull);document.addEventListener('webkitfullscreenchange',syncFull);
 function cockpitView(){
   document.body.classList.toggle('clear');closeSpeed();
-  if(document.body.classList.contains('clear'))document.activeElement?.blur()
+  if(document.body.classList.contains('clear'))$('view').focus({preventScroll:true});
+  else $('play').focus({preventScroll:true})
 }
+// Space still controls playback here. Tab reaches the visible buttons,
+// where Space and Enter retain the browser's normal activation behavior.
+$('view').tabIndex=-1;
 $('view').title='Tap to hide or show controls (H)';
 $('view').onclick=cockpitView;
+$('restoreControls').onclick=cockpitView;
 document.addEventListener('keydown',e=>{
-  if(e.altKey||e.ctrlKey||e.metaKey||panel.open)return;
-  if(e.code==='Space'&&e.target.matches('button:focus-visible')&&e.target!==$('play'))return;
+  if(e.altKey||e.ctrlKey||e.metaKey||e.defaultPrevented||panel.open||hunt.active())return;
+  if(e.target.isContentEditable||e.target.matches('textarea,select,input:not(#seek)'))return;
+  if(e.code==='Space'&&e.target.matches('button:focus-visible,a:focus-visible')&&e.target!==$('play'))return;
+  if(e.repeat&&(e.code==='Space'||['f','m','h'].includes(e.key.toLowerCase()))){e.preventDefault();return}
+  if(e.key==='Escape'&&!$('speeds').hidden){closeSpeed();e.preventDefault();return}
   if(e.code==='Space')setPlaying(!playing);
   else if(e.key==='ArrowRight'||e.key==='ArrowLeft')seekTo(d+(e.key==='ArrowRight'?1:-1)*MILE*.05);
+  else if(e.key===']')seekTo(stages[active+1]?.d??total);
+  else if(e.key==='[')seekTo(stages[elapsed>=pace.duration?active:Math.max(0,active-1)].d);
   else if(e.key==='Home')seekTo(0);
   else if(e.key==='End')seekTo(total);
-  else if(e.key==='Escape'){closeSpeed();document.body.classList.remove('focus','clear');syncFull()}
+  else if(e.key==='Escape'){
+    if(document.body.classList.contains('clear'))cockpitView();
+    else{document.body.classList.remove('focus');syncFull()}
+  }
   else if(e.key.toLowerCase()==='h')cockpitView();
   else if(e.key.toLowerCase()==='f')$('expand').click();
   else if(e.key.toLowerCase()==='m')$('sound').click();
@@ -346,6 +433,16 @@ document.addEventListener('keydown',e=>{
 });
 const initialD=LoopGuide.chapterStart(location.hash,course);
 const guide=makeRidePanel({course,simulation,show,jump,update:()=>{update();repaint()}});
+const hunt=makeTrailHunt({course,icon,repaint,
+  pause(){
+    const resume=playing;setPlaying(false);closeSpeed();$('ghostStatus').hidden=true;
+    return resume
+  },
+  restore(resume){
+    guide.restoreLight(ride);repaint();
+    if(resume&&elapsed<pace.duration)setPlaying(true)
+  }
+});
 syncFull();ride=makeTrail($('view'));seekTo(initialD);draw();$('loading').hidden=true;
 window.addEventListener('hashchange',()=>{if(location.hash.startsWith('#chapter='))seekTo(LoopGuide.chapterStart(location.hash,course))});
 window.addEventListener('resize',()=>{ride.resize();repaint()});

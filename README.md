@@ -21,21 +21,32 @@ npm start
 
 Open [the local demo](http://127.0.0.1:4173), select **Sign in** and choose **Rider A**. **Use synthetic data only.** Anyone with access to this computer can choose either demo rider. Keep the demo on loopback.
 
-1. Press **Play**. Select **Chapters** to jump to a landmark, or open the map to see where you are. Select a chapter title and **Copy link** to share its position on the illustrated course.
-2. Select **Ghost** for a practice partner. Open **Ride guide** to try a session goal in minutes or use a saved goal. The rider appears on the trail when close ahead. The blue markers on the map and timeline show the reference position at the same instant. The guide compares elapsed times at the same location.
-3. Open **My rides → Import rides** and select `sample.gpx` from the repository’s generated `.local` directory. Review the selection and confirm the save. Open the ride and choose **Ride with this pace**.
+1. Press **Play**. Select **Menu → Chapters** to jump to a landmark, or open the map to see where you are. Select a chapter title and **Copy link** to share its position on the illustrated course.
+2. Select **Menu → Ghost rider** for a practice partner. Open **Menu → Ride guide** to try a session goal in minutes or use a saved goal. The rider appears on the trail when close ahead. The blue markers on the map and timeline show the reference position at the same instant. The guide compares elapsed times at the same location.
+3. Open **Menu → My rides → Import rides** and select `sample.gpx` from the repository’s generated `.local` directory. Review the selection and confirm the save. Open the ride and choose **Ride with this pace**.
 4. Import the two generated ZIPs and the standalone FIT to try other routes and a summary-only ride. In **Garage**, save a bike setup. Apply it through **Edit ride** and record surface, weather and effort. Later changes to the preset leave that ride’s setup intact.
 
 | Keyboard | Action |
 | --- | --- |
 | Space | Play or pause |
 | ← / → | Move 0.05 mile |
+| [ / ] | Previous or next chapter |
 | Home / End | Jump to the start or finish |
 | H / F / M | Change the cockpit view, toggle full screen or toggle sound |
 
 Playback speed changes how quickly the ride advances. The bike computer still reports miles per hour in ride time. The temporary **Load GPX or TCX** option on the bike computer keeps the file in the tab. Save through **My rides** to keep it between visits.
 
-Open **Time and weather** to set a Pacific date and start time or choose **Morning**, **Midday** or **Golden hour**. Try clear skies, clouds, fog or rain, set wind speed and direction, or reduce animation and handlebar movement. Replaying a saved lap uses its available start and weather details. **Use logged conditions** returns to them after an adjustment. Missing weather defaults to clear and snow appears as cloud cover. These visual settings leave the pace and saved ride unchanged. There is no forecast lookup.
+Open **Menu → Time and weather** to set a Pacific date and start time or choose **Morning**, **Midday** or **Golden hour**. Try clear skies, clouds, fog or rain, set wind speed and direction, or reduce animation and handlebar movement. Replaying a saved lap uses its available start and weather details. **Use logged conditions** returns to them after an adjustment. Missing weather defaults to clear and snow appears as cloud cover. These visual settings leave the pace and saved ride unchanged. There is no forecast lookup.
+
+## Take turns on a trail hunt
+
+Choose **Trail hunt** from the ride to visit five landmarks together. Each correct answer earns a patch. Miss a clue and you get a hint, with no clock or penalty. A second round offers five different clues. **Exit hunt** or Escape returns you to the original ride with its playback, weather and ghost settings. Your patches last until you reload or leave the page. They are never saved to your journal.
+
+| At the trailhead | Your first clue | The patch collection |
+| --- | --- | --- |
+| ![Player](docs/trail/ride.jpg) | ![Question at Sunny Hills](docs/trail/clue.jpg) | ![Completed hunt](docs/trail/patches.jpg) |
+
+On the course map, tap a spot or focus the route and use the arrow keys, Home or End. Press Enter to go there. In **Menu**, the back button returns to the previous set of options. Closing the dialog resumes a playing ride and keeps a paused ride still.
 
 ## Aim for a lap in the 40s
 
@@ -92,5 +103,7 @@ For a private deployment, follow the [authenticated hosting guide](QUICKSTART.md
 The [public course data](course-data/PUBLIC-DATA.md) combine OpenStreetMap paths with USGS 3DEP elevation samples. The illustrated clockwise lap has 24 chapters, a shared start and finish, and a simulated duration of 1:13:30. Connections, grade, planting, shadows and structures are approximate. The scene stays visible after dusk. Use current local trail information for navigation.
 
 Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) via [OpenFreeMap](https://openfreemap.org/) and [OpenMapTiles](https://openmaptiles.org/). Terrain courtesy of USGS 3DEP and [Mapzen Terrain Tiles](https://registry.opendata.aws/terrain-tiles/). Optional rider video links open externally. No footage or music is bundled.
+
+The ride uses selected [Tabler Icons](https://github.com/tabler/tabler-icons/tree/494c26da296605baa5758c1d825faef6f49392ab/icons/outline) bundled with their [MIT notice](assets/ride/TABLER-LICENSE.txt). The five trail patches are original illustrations.
 
 [SunCalc v1.9.0](https://github.com/mourner/suncalc/tree/v1.9.0) calculates solar position and daylight locally without remote lookups. Keep its [BSD-2-Clause notice](assets/ride/SUNCALC-LICENSE.txt) and the notices for [Three.js](assets/ride/THREE-LICENSE.txt), [Inter](assets/ride/INTER-LICENSE.txt) and [Barlow](assets/ride/BARLOW-LICENSE.txt) with redistributed assets. These licenses cover their respective components. No separate open-source license is granted here for the original application code.
